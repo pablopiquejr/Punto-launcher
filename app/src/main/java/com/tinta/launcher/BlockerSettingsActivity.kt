@@ -1,0 +1,211 @@
+package com.tinta.launcher
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.view.WindowInsets
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/**
+ * Ajustes del bloqueo. Lo que hace más estricto el bloqueo es gratis;
+ * lo que lo relaja cuesta problemas (3, o 5 para apagarlo o si hoy ya te pasaste del límite).
+ */
+class BlockerSettingsActivity : Activity() {
+    private lateinit var pal: Palette
+    private lateinit var b: Blocker
+    private lateinit var box: LinearLayout
+    private var pending: (() -> Unit)? = null
+    private var apps: List<App> = emptyList()
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun px(v: Float) = dp(v).toInt()
+    private fun dots(size: Float, color: Int) = DotTextView(this).apply { dot = dp(size); this.color = color; accent = pal.accent }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        b = Blocker(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Blocker.sync(this)
+        PuzzlePool.refill(this)
+        build()
+    }
+
+    private fun build() {
+        pal = Wallpapers.byId(Config(this).wallpaper).palette
+        if (apps.isEmpty()) apps = Apps.load(this)
+        SystemBars.apply(window, pal.isLight, pal.bg)
+        val scroll = ScrollView(this).apply { setBackgroundColor(pal.bg); isVerticalScrollBarEnabled = false }
+        box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(28f), px(36f), px(28f), px(36f)) }
+        scroll.addView(box)
+        setContentView(scroll)
+        scroll.setOnApplyWindowInsetsListener { _, ins ->
+            val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) { val s = ins.getInsets(WindowInsets.Type.systemBars()); top = s.top; bottom = s.bottom }
+            else { @Suppress("DEPRECATION") run { top = ins.systemWindowInsetTop; bottom = ins.systemWindowInsetBottom } }
+            box.setPadding(px(28f), px(36f) + top, px(28f), px(36f) + bottom); ins
+        }
+
+        box.addView(dots(5f, pal.fg).apply { text = "< BLOQUEO"; accentChars = setOf(0); setOnClickListener { finish() } })
+        box.addView(View(this), LinearLayout.LayoutParams(-1, px(22f)))
+
+        // uso de hoy, grande
+        val over = b.limitReached
+        box.addView(dots(2f, pal.dim).apply { text = "HOY" })
+        box.addView(dots(6f, if (over) pal.accent else pal.fg).apply {
+            text = "${b.usedMin} / ${b.limitMin} MIN"; fitWidth = true; setPadding(0, px(10f), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+        box.addView(UsageBar(this, pal, b.usedMs, b.limitMin * 60_000L), LinearLayout.LayoutParams(-1, px(16f)).apply { topMargin = px(12f) })
+
+        section("BLOQUEO")
+        row("BLOQUEO DE APPS", if (b.enabled) "SI" else "NO", accent = !b.enabled) {
+            if (!b.enabled) { b.enabled = true; Blocker.sync(this); build() }
+            else require(5, "APAGAR EL BLOQUEO") { b.enabled = false; Blocker.sync(this) }
+        }
+        if (b.enabled && !Blocker.ready(this)) {
+            box.addView(dots(1.8f, pal.accent).apply { text = "FALTAN PERMISOS · MIRA ABAJO"; setPadding(0, 0, 0, px(4f)) })
+        }
+        row("LIMITE DIARIO", "${b.limitMin} MIN") {
+            val opts = listOf(15, 30, 45, 60, 90, 120, 180, 240)
+            pick("Límite diario", opts.map { "$it min" }, opts.indexOf(b.limitMin)) { i ->
+                val v = opts[i]
+                when {
+                    v <= b.limitMin -> b.limitMin = v
+                    else -> {
+                        val n = if (b.exceededToday) 5 else 3
+                        require(n, "SUBIR EL LIMITE A $v MIN") { b.limitMin = v }
+                    }
+                }
+            }
+        }
+        row("PAUSA CADA", "${b.intervalMin} MIN") {
+            val opts = listOf(5, 10, 15, 20, 30, 45, 60)
+            pick("Pausa con problemas cada…", opts.map { "$it min seguidos" }, opts.indexOf(b.intervalMin)) { i ->
+                val v = opts[i]
+                if (v <= b.intervalMin) b.intervalMin = v
+                else require(3, "PAUSA CADA $v MIN") { b.intervalMin = v }
+            }
+        }
+        row("PROBLEMAS", listOf("MIXTO", "MATEMATICAS", "AJEDREZ · MATE EN 2")[b.problemKind]) {
+            pick("Tipo de problemas", listOf("Mixto", "Matemáticas", "Ajedrez (mate en 2)"), b.problemKind) { b.problemKind = it }
+        }
+
+        section("APPS LIBRES")
+        box.addView(dots(1.8f, pal.dim).apply { text = "CUENTAN TODAS MENOS ESTAS"; setPadding(0, 0, 0, px(4f)) })
+        box.addView(dots(1.8f, pal.dim).apply { text = "LIBERAR UNA CUESTA 3 PROBLEMAS"; setPadding(0, px(6f), 0, px(6f)) })
+        val ex = b.exempt
+        for (pkg in ex.sortedBy { labelOf(it).lowercase() }) {
+            row(labelOf(pkg).uppercase(), "BLOQUEAR >") { b.exempt = b.exempt - pkg; build() }
+        }
+        row("LIBERAR UNA APP", "+ ELEGIR", accent = true) {
+            val candidates = apps.filter { it.component.packageName !in ex && !b.alwaysFree(it.component.packageName) }
+                .distinctBy { it.component.packageName }
+            Dialogs.builder(this, pal.isLight).setTitle("Liberar para siempre…")
+                .setItems(candidates.map { it.label }.toTypedArray()) { _, w ->
+                    val a = candidates[w]
+                    require(3, "LIBERAR ${a.label.uppercase()}") {
+                        b.exempt = b.exempt + a.component.packageName
+                        b.unlock(a.component.packageName)
+                    }
+                }
+                .setNegativeButton("Cancelar", null).show()
+        }
+
+        section("PERMISOS")
+        val usage = Blocker.hasUsageAccess(this)
+        row("ACCESO A USO", if (usage) "SI" else "NO · ACTIVAR", accent = !usage) {
+            open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        }
+        val overlay = Blocker.hasOverlay(this)
+        row("MOSTRAR ENCIMA DE APPS", if (overlay) "SI" else "NO · ACTIVAR", accent = !overlay) {
+            open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            val notif = Blocker.hasNotifications(this)
+            row("AVISO EN NOTIFICACIONES", if (notif) "SI" else "NO · ACTIVAR", accent = false) {
+                if (!notif) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
+            }
+        }
+
+        box.addView(View(this), LinearLayout.LayoutParams(-1, px(28f)))
+        for (t in listOf("PUNTO, TELEFONO Y AJUSTES NUNCA SE BLOQUEAN",
+                "BAJAR EL LIMITE O LA PAUSA ES GRATIS",
+                "SUBIRLOS CUESTA 3 · SI HOY TE PASASTE 5",
+                "APAGAR EL BLOQUEO CUESTA 5"))
+            box.addView(dots(1.8f, pal.dim).apply { text = t; setPadding(0, px(8f), 0, 0) })
+    }
+
+    private fun labelOf(pkg: String) = apps.firstOrNull { it.component.packageName == pkg }?.label
+        ?: try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+
+    /** Pide [n] problemas y, si se resuelven, aplica el cambio. */
+    private fun require(n: Int, reason: String, action: () -> Unit) {
+        pending = action
+        @Suppress("DEPRECATION")
+        startActivityForResult(ChallengeActivity.confirmIntent(this, n, reason), 7)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 7 && resultCode == RESULT_OK) pending?.invoke()
+        pending = null
+        Blocker.sync(this)
+        build()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        build()
+    }
+
+    private fun open(i: Intent) {
+        try { startActivity(i) } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
+        }
+    }
+
+    private fun section(t: String) {
+        box.addView(dots(2f, pal.accent).apply { text = t; setPadding(0, px(26f), 0, px(6f)) })
+    }
+
+    private fun row(label: String, value: String, accent: Boolean = false, onClick: () -> Unit) {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, px(12f), 0, px(12f))
+            setOnClickListener { onClick() }
+        }
+        r.addView(dots(2f, pal.dim).apply { text = label })
+        r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; setPadding(0, px(8f), 0, 0) },
+            LinearLayout.LayoutParams(-1, -2))
+        box.addView(r, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun pick(title: String, items: List<String>, selected: Int, onPick: (Int) -> Unit) {
+        Dialogs.builder(this, pal.isLight).setTitle(title)
+            .setSingleChoiceItems(items.toTypedArray(), selected) { d, w -> d.dismiss(); onPick(w); build() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+}
+
+/** Barra de puntos del uso diario: encendidos en proporción al uso; en rojo al pasarse. */
+class UsageBar(ctx: android.content.Context, private val pal: Palette, private val used: Long, private val limit: Long) : View(ctx) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: android.graphics.Canvas) {
+        val d = resources.displayMetrics.density
+        val pitch = 8f * d
+        val n = (width / pitch).toInt()
+        val lit = if (limit <= 0) n else ((used.toDouble() / limit) * n).toInt().coerceIn(0, n)
+        for (i in 0 until n) {
+            paint.color = when { i >= lit -> pal.ghost; used >= limit -> pal.accent; else -> pal.fg }
+            c.drawCircle(i * pitch + pitch / 2, height / 2f, 2.6f * d, paint)
+        }
+    }
+}

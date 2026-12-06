@@ -1,0 +1,283 @@
+package com.tinta.launcher
+
+import android.app.Activity
+import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Genera capturas PNG en build/screens/ (no es una prueba funcional). */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ScreenshotTest {
+    private val pkgs = mapOf("Teléfono" to "com.google.android.dialer", "Mensajes" to "com.google.android.apps.messaging",
+        "Cámara" to "com.nothing.camera", "Spotify" to "com.spotify.music", "WhatsApp" to "com.whatsapp",
+        "Mapas" to "com.google.android.apps.maps", "Calendario" to "com.google.android.calendar", "Gmail" to "com.google.android.gm",
+        "Ajustes" to "com.android.settings", "Fotos" to "com.google.android.apps.photos", "Reloj" to "com.google.android.deskclock",
+        "Chrome" to "com.android.chrome", "Notas" to "com.google.android.keep", "Wallapop" to "com.wallapop",
+        "Telegram" to "org.telegram.messenger", "YouTube Music" to "com.google.android.apps.youtube.music",
+        "YouTube" to "com.google.android.youtube", "Deezer" to "deezer.android.app", "Netflix" to "com.netflix.mediaclient",
+        "Instagram" to "com.instagram.android", "Clash Royale" to "com.supercell.clashroyale", "Candy Crush Saga" to "com.king.candycrushsaga",
+        "Uber" to "com.ubercab", "BBVA" to "com.bbva.bbvacontigo", "Strava" to "com.strava", "Amazon" to "com.amazon.mShop.android.shopping",
+        "Shazam" to "com.shazam.android", "Nothing Weather" to "com.nothing.weather", "Claude" to "com.anthropic.claude",
+        "Pocket Casts" to "au.com.shiftyjelly.pocketcasts", "Glovo" to "com.glovo")
+    private val fake = pkgs.map { (l, p) -> App(l, ComponentName(p, "$p.Main")) }
+    private val W = 1233; private val H = 2673
+    private val dir = File("build/screens").apply { mkdirs() }
+
+    private fun prefs(wall: String, align: Int = 0, count: Int = 5, pins: List<String> = listOf("Teléfono", "Mensajes", "Cámara", "Spotify", "Mapas"),
+                      weatherCode: Int = -1) {
+        Apps.sourceForTests = { fake }
+        AppIndex.kindForTests = mapOf("com.supercell.clashroyale" to Kind.GAMES, "com.king.candycrushsaga" to Kind.GAMES,
+            "com.spotify.music" to Kind.MUSIC, "com.google.android.apps.youtube.music" to Kind.MUSIC, "com.netflix.mediaclient" to Kind.VIDEO)
+        RuntimeEnvironment.getApplication().getSharedPreferences("tinta", 0).edit().clear()
+            .putString("wall", wall).putInt("align", align).putInt("count", count).putBoolean("nohint", true).putBoolean("anim", false)
+            .putBoolean("weather", weatherCode >= 0).putInt("wxCode", weatherCode).putInt("wxTemp", 18)
+            .putBoolean("wxDay", true).putLong("wxTime", System.currentTimeMillis())
+            .putString("swipeL", fake[4].key)
+            .putString("favs", pins.map { p -> fake.first { it.label == p }.key }.joinToString("\n")).commit()
+    }
+
+    private fun save(act: Activity, name: String) {
+        val v = act.window.decorView
+        v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, W, H)
+        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun <T : Activity> shot(cls: Class<T>, name: String, before: (T) -> Unit = {}) {
+        val ctrl = Robolectric.buildActivity(cls)
+        val act = ctrl.setup().get()
+        before(act)
+        save(act, name)
+        ctrl.pause().stop().destroy()
+    }
+
+    private fun findEdit(v: View): android.widget.EditText? = when (v) {
+        is android.widget.EditText -> v
+        is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { findEdit(v.getChildAt(it)) }
+        else -> null
+    }
+
+    @Test fun a_inicio() { prefs("negro/rejilla"); shot(MainActivity::class.java, "01_negro_rejilla") }
+    @Test fun b_busqueda() {
+        prefs("negro/rejilla")
+        shot(MainActivity::class.java, "02_busqueda") { findEdit(it.window.decorView)!!.setText("ma") }
+    }
+    @Test fun c_sol() { prefs("negrorojo/sol", align = 1, count = 4); shot(MainActivity::class.java, "03_negrorojo_sol_centro") }
+    @Test fun d_planeta() { prefs("grafitorojo/planeta", align = 2); shot(MainActivity::class.java, "04_grafitorojo_planeta_derecha") }
+    @Test fun e_lluvia() { prefs("carbon/lluvia", count = 3); shot(MainActivity::class.java, "05_carbon_lluvia") }
+    @Test fun f_dunas() { prefs("nieblarojo/dunas"); shot(MainActivity::class.java, "06_nieblarojo_dunas") }
+    @Test fun g_luna() { prefs("acero/luna", align = 1); shot(MainActivity::class.java, "07_acero_luna") }
+    @Test fun h_ondas() { prefs("blancorojo/orbe"); shot(MainActivity::class.java, "08_blancorojo_orbe") }
+    @Test fun i_ajustes() { prefs("negro/rejilla"); shot(SettingsActivity::class.java, "09_ajustes") }
+    @Test fun j_fondos() { prefs("negro/rejilla"); shot(WallpaperActivity::class.java, "10_selector_fondos") }
+
+    /** Muestrario de todos los fondos. */
+    @Test fun k_muestrario() {
+        val tw = 120; val th = 260; val gap = 8
+        val pats = Wallpapers.patterns.size
+        val out = Bitmap.createBitmap(pats * (tw + gap) + gap, Wallpapers.palettes.size * (th + gap) + gap, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF555555.toInt())
+        Wallpapers.palettes.forEachIndexed { pi, p ->
+            Wallpapers.patterns.forEachIndexed { ti, t ->
+                val d = WallpaperDrawable(Wallpaper(p, t), 4.2f, cache = false)
+                val x = gap + ti * (tw + gap); val y = gap + pi * (th + gap)
+                d.setBounds(x, y, x + tw, y + th); d.draw(c)
+            }
+        }
+        File(dir, "00_muestrario.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun l_tiempo() { prefs("negro/rejilla", weatherCode = 0); shot(MainActivity::class.java, "11_tiempo_sol") }
+    @Test fun m_tiempo_lluvia() { prefs("grafitorojo/liso", align = 2, weatherCode = 63); shot(MainActivity::class.java, "12_tiempo_lluvia") }
+
+    private fun keyboardShot(name: String, wall: String, sym: Boolean) {
+        prefs(wall)
+        val kv = KeyboardView(RuntimeEnvironment.getApplication())
+        kv.symbols = sym
+        kv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        kv.layout(0, 0, W, kv.measuredHeight)
+        val bmp = Bitmap.createBitmap(W, kv.measuredHeight, Bitmap.Config.ARGB_8888)
+        kv.draw(Canvas(bmp))
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    @Test fun n_teclado() { keyboardShot("13_teclado", "negro/rejilla", false) }
+    @Test fun o_teclado_sim() { keyboardShot("14_teclado_simbolos", "negro/rejilla", true) }
+    @Test fun p_teclado_claro() { keyboardShot("15_teclado_claro", "blanco/rejilla", false) }
+
+    /** Fotogramas de la animación de varios fondos y de los iconos del tiempo. */
+    @Test fun q_animacion() {
+        val anim = File(dir, "anim").apply { mkdirs() }
+        val walls = listOf("negrorojo/sol", "negro/ondas", "grafito/lluvia", "negro/planeta", "blancorojo/anillos", "negro/pulso")
+            .map { WallpaperDrawable(Wallpapers.byId(it), 14f, cache = false) }
+        val skies = listOf(Sky.SUN, Sky.MOON, Sky.PARTLY, Sky.CLOUD, Sky.RAIN, Sky.STORM, Sky.SNOW, Sky.FOG)
+        val ctx = RuntimeEnvironment.getApplication()
+        val wv = skies.map { s -> WeatherView(ctx).apply { sky = s; temp = 18; align = 1 } }
+        val tw = 300; val th = 650
+        for (f in 0 until 36) {
+            val t = f / 12f * 1.5f // 3 s de animación a cámara algo rápida
+            val bmp = Bitmap.createBitmap(walls.size * (tw + 10), th, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp); c.drawColor(0xFF444444.toInt())
+            walls.forEachIndexed { i, d -> d.time = t; d.setBounds(i * (tw + 10), 0, i * (tw + 10) + tw, th); d.draw(c) }
+            File(anim, "w_%02d.png".format(f)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+            val cw = 420; val ch = 520
+            val b2 = Bitmap.createBitmap(skies.size / 2 * cw, 2 * ch, Bitmap.Config.ARGB_8888)
+            val c2 = Canvas(b2); c2.drawColor(0xFF000000.toInt())
+            wv.forEachIndexed { i, v ->
+                v.time = t
+                v.measure(View.MeasureSpec.makeMeasureSpec(cw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ch, View.MeasureSpec.EXACTLY))
+                v.layout(0, 0, cw, ch)
+                c2.save(); c2.translate(((i % 4) * cw).toFloat(), ((i / 4) * ch).toFloat() + 20f); v.draw(c2); c2.restore()
+            }
+            File(anim, "s_%02d.png".format(f)).outputStream().use { b2.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun r_busqueda_concepto() {
+        prefs("negro/rejilla")
+        val ctx = RuntimeEnvironment.getApplication()
+        val apps = Apps.load(ctx)
+        val out = StringBuilder()
+        for (q in listOf("music", "música", "muisc", "spotfy", "whatsap", "juegos", "games", "fotos", "chat", "banco", "correr",
+                "comida", "series", "taxi", "podcast", "tiempo", "ia", "yt", "comprar")) {
+            val r = apps.mapNotNull { a -> AppIndex.score(ctx, a, q)?.let { a.label to it } }.sortedBy { it.second }
+            out.append("$q -> ${r.joinToString { "${it.first}(${it.second})" }}\n")
+        }
+        File(dir, "busqueda.txt").writeText(out.toString())
+    }
+    @Test fun s_buscador_tipo() {
+        prefs("negro/rejilla")
+        RuntimeEnvironment.getApplication().getSharedPreferences("tinta", 0).edit().putInt("sort", 2).commit()
+        shot(MainActivity::class.java, "16_buscador_tipo") {
+            // abierto con el botón ">" → aparece el filtro de orden
+            MainActivity::class.java.getDeclaredField("viaButton").apply { isAccessible = true }.setBoolean(it, true)
+            findEdit(it.window.decorView)!!.requestFocus()
+            MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(it)
+        }
+    }
+    @Test fun t_buscador_music() {
+        prefs("negro/rejilla")
+        shot(MainActivity::class.java, "17_buscar_music") { findEdit(it.window.decorView)!!.apply { requestFocus(); setText("music") } }
+    }
+
+    // ---------- Bloqueo ----------
+    private fun block(kind: Int, usedMin: Int = 23, exempt: Set<String> = setOf("com.google.android.apps.maps", "com.spotify.music")) {
+        RuntimeEnvironment.getApplication().getSharedPreferences("tinta_block", 0).edit().clear()
+            .putBoolean("on", true).putInt("kind", kind).putStringSet("exempt", exempt)
+            .putString("day", java.time.LocalDate.now().toString()).putLong("used", usedMin * 60_000L).commit()
+    }
+
+    private fun challenge(name: String, intent: android.content.Intent, seed: Int, after: (ChallengeActivity) -> Unit = {}) {
+        ChallengeActivity.randomForTests = kotlin.random.Random(seed)
+        val ctrl = Robolectric.buildActivity(ChallengeActivity::class.java, intent)
+        val act = ctrl.setup().get()
+        after(act)
+        save(act, name)
+        ctrl.pause().stop().destroy()
+        ChallengeActivity.randomForTests = null
+    }
+
+    private fun unlockIntent() = android.content.Intent(RuntimeEnvironment.getApplication(), ChallengeActivity::class.java)
+        .putExtra(ChallengeActivity.MODE, ChallengeActivity.UNLOCK).putExtra(ChallengeActivity.PKG, "com.instagram.android")
+
+    private fun find(v: View, cls: Class<*>): View? = when {
+        cls.isInstance(v) -> v
+        v is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), cls) }
+        else -> null
+    }
+
+    @Test fun u_reto_mates() {
+        prefs("negro/rejilla"); block(1)
+        challenge("18_reto_mates", unlockIntent(), 3)
+    }
+    @Test fun v_reto_ajedrez() {
+        prefs("negro/rejilla"); block(2)
+        challenge("19_reto_ajedrez", unlockIntent(), 5) { a ->
+            // simulamos un problema ya resuelto y que se ha pedido la pista
+            val f = ChallengeActivity::class.java.getDeclaredField("solved").apply { isAccessible = true }
+            f.setInt(a, 1)
+            (find(a.window.decorView, ProgressDots::class.java) as ProgressDots).done = 1
+            ChallengeActivity::class.java.getDeclaredMethod("hint").apply { isAccessible = true }.invoke(a)
+        }
+    }
+    @Test fun v2_reto_ajedrez_segunda() {
+        prefs("negro/rejilla"); block(2)
+        challenge("19b_reto_ajedrez_jugada2", unlockIntent(), 5) { a ->
+            val p = ChallengeActivity::class.java.getDeclaredField("problem").apply { isAccessible = true }.get(a) as Problem.Chess
+            ChallengeActivity::class.java.getDeclaredMethod("checkChess", ChessEngine.Move::class.java)
+                .apply { isAccessible = true }.invoke(a, p.solution)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        }
+    }
+    @Test fun w_reto_claro() {
+        prefs("blancorojo/rejilla"); block(2)
+        challenge("20_reto_ajedrez_claro", unlockIntent(), 9)
+    }
+    @Test fun x_limite() {
+        prefs("negro/rejilla"); block(0, usedMin = 61)
+        challenge("21_limite_diario", android.content.Intent(RuntimeEnvironment.getApplication(), ChallengeActivity::class.java)
+            .putExtra(ChallengeActivity.MODE, ChallengeActivity.LIMIT), 1)
+    }
+    @Test fun y_confirmar() {
+        prefs("grafitorojo/liso"); block(1)
+        challenge("22_confirmar_cambio", ChallengeActivity.confirmIntent(RuntimeEnvironment.getApplication(), 5, "SUBIR EL LIMITE A 90 MIN"), 21)
+    }
+    @Test fun z_ajustes_bloqueo() {
+        prefs("negro/rejilla"); block(0)
+        shot(BlockerSettingsActivity::class.java, "23_ajustes_bloqueo")
+    }
+
+    @Test fun zz_piezas() {
+        prefs("negro/rejilla")
+        val ctx = RuntimeEnvironment.getApplication()
+        val pal = Wallpapers.byId("negro/rejilla").palette
+        val b = CharArray(64) { '.' }
+        "KQRBNP".forEachIndexed { i, c -> b[48 + i] = c; b[32 + i] = c.lowercaseChar() }
+        val v = ChessView(ctx, pal, b) {}
+        v.measure(View.MeasureSpec.makeMeasureSpec(1065, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1065, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, 1065, 1065)
+        val bmp = Bitmap.createBitmap(1065, 1065, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(pal.bg); v.draw(c)
+        File(dir, "24_piezas.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun zz_una_coincidencia() {
+        prefs("negro/rejilla")
+        shot(MainActivity::class.java, "25_una_coincidencia") { findEdit(it.window.decorView)!!.apply { requestFocus(); setText("whats") } }
+    }
+
+    private fun swipeUp(a: Activity, fromY: Float, toY: Float) {
+        val t = android.os.SystemClock.uptimeMillis()
+        val x = 600f
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, 0, x, fromY, 0))
+        for (i in 1..5) a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + i * 10, 2, x, fromY + (toY - fromY) * i / 5f, 0))
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 60, 1, x, toY, 0))
+    }
+    @Test fun zz_deslizar_arriba() {
+        prefs("negro/rejilla")
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java)
+        val a = ctrl.setup().get()
+        save(a, "x"); // fuerza tamaño real
+        // en Robolectric el campo oculto arranca con el foco: lo quitamos, como en un móvil
+        MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(a)
+        swipeUp(a, 2673f - 30f, 1800f) // desde el borde: no debe abrir
+        org.junit.Assert.assertFalse(findEdit(a.window.decorView)!!.hasFocus())
+        swipeUp(a, 1600f, 700f) // desde el centro: abre el buscador
+        org.junit.Assert.assertTrue(findEdit(a.window.decorView)!!.hasFocus())
+        save(a, "26_deslizar_arriba")
+        ctrl.pause().stop().destroy()
+    }
+}

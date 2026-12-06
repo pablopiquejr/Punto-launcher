@@ -1,0 +1,644 @@
+package com.tinta.launcher
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.Toast
+import java.util.Calendar
+import kotlin.math.abs
+
+/**
+ * Portada: hora, fecha, batería, unas pocas apps fijadas y una línea de búsqueda.
+ * El resto de apps se abren escribiendo su nombre.
+ */
+class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_HOME = 7
+        // Entradas especiales que aparecen al buscar
+        private val SETTINGS = App("Ajustes de Punto", ComponentName("#", "settings"))
+        private const val AUTO_OPEN_MS = 450L
+        private val EXIT = App("Salir del launcher", ComponentName("#", "exit"))
+    }
+
+    private val cfg by lazy { Config(this) }
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var pal: Palette
+    private var builtRev = -1
+
+    private var apps: List<App> = emptyList()
+    private var battery = -1
+    private var charging = false
+
+    private lateinit var root: FrameLayout
+    private lateinit var clock: DotTextView
+    private lateinit var date: DotTextView
+    private lateinit var info: DotTextView
+    private lateinit var hint: DotTextView
+    private lateinit var kbHint: DotTextView
+    private lateinit var listLabel: DotTextView
+    private lateinit var list: LinearLayout
+    private lateinit var scroll: android.widget.ScrollView
+    private lateinit var sortRow: LinearLayout
+    private val sortChips = mutableListOf<DotTextView>()
+    /** Mejor resultado de la búsqueda actual (lo que abre Intro). */
+    private var best: App? = null
+    private val autoOpen = Runnable { if (searching) best?.let { launch(it) } }
+    private lateinit var wallDrawable: WallpaperDrawable
+    private lateinit var weather: WeatherView
+    private val t0 = System.nanoTime()
+    private lateinit var query: DotTextView
+    private lateinit var input: EditText
+
+    // ---------- Ciclo de vida ----------
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (CrashLog.pending(this)) { startActivity(Intent(this, CrashActivity::class.java)); finish(); return }
+        buildUi()
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(packageReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package")
+        })
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(batteryReceiver); unregisterReceiver(packageReceiver) } catch (_: Exception) { }
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (builtRev != cfg.rev) { recreate(); return } // cambió algún ajuste
+        Blocker.sync(this)
+        if (Blocker(this).enabled) PuzzlePool.refill(this)
+        apps = Apps.load(this)
+        render()
+        tick.run()
+        handler.removeCallbacks(frame); handler.post(frame)
+        updateWeather()
+        handler.removeCallbacks(blink); handler.post(blink)
+        if (cfg.autoKeyboard) handler.postDelayed({ openKeyboard() }, 150)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(tick); handler.removeCallbacks(blink); handler.removeCallbacks(frame)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        reset()
+    }
+
+    // Un launcher no se cierra con "atrás"
+    @SuppressLint("MissingSuperCall")
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = reset()
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_HOME && !HomeRole.isDefault(this)) safeStart(HomeRole.settingsIntent())
+    }
+
+    private fun reset() {
+        viaButton = false
+        input.setText("")
+        hideKeyboard()
+    }
+
+    // ---------- Interfaz ----------
+    private fun dots(size: Float, color: Int = pal.fg) = DotTextView(this).apply {
+        dot = dp(size); this.color = color; accent = pal.accent; align = cfg.align
+    }
+
+    private fun px(v: Float) = dp(v).toInt()
+    private fun full() = LinearLayout.LayoutParams(-1, -2)
+
+    private fun buildUi() {
+        builtRev = cfg.rev
+        val wall = Wallpapers.byId(cfg.wallpaper)
+        pal = wall.palette
+        SystemBars.apply(window, pal.isLight, pal.bg)
+
+        wallDrawable = WallpaperDrawable(wall, dp(11f), animated = cfg.animate)
+        root = FrameLayout(this).apply { background = wallDrawable }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(28f), px(36f), px(28f), px(8f))
+        }
+
+        clock = dots(12f).apply {
+            fitWidth = true
+            setOnClickListener { Apps.openClock(this@MainActivity) }
+            setOnLongClickListener { openSettings(); true }
+        }
+        date = dots(3f).apply {
+            setPadding(0, px(20f), 0, 0)
+            setOnClickListener {
+                safeStart(Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()))
+            }
+        }
+        info = dots(3f, pal.dim).apply { setPadding(0, px(10f), 0, 0) }
+        hint = dots(2f, pal.accent).apply {
+            setPadding(0, px(24f), 0, 0)
+            text = "HACER PUNTO EL LAUNCHER >"
+            setOnClickListener { requestDefault() }
+            setOnLongClickListener { cfg.hideDefaultHint = true; builtRev = cfg.rev; visibility = View.GONE; true }
+        }
+        kbHint = dots(2f, pal.accent).apply {
+            setPadding(0, px(14f), 0, 0)
+            text = "USAR TECLADO DE PUNTOS >"
+            setOnClickListener { Keyboard.makeDefault(this@MainActivity) }
+            setOnLongClickListener { cfg.hideKeyboardHint = true; builtRev = cfg.rev; visibility = View.GONE; true }
+        }
+        listLabel = dots(2f, pal.dim).apply { setPadding(0, px(44f), 0, px(16f)) }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Línea de búsqueda: ">" en rojo + lo escrito + cursor; a la derecha, acceso a ajustes
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(18f), 0, px(18f))
+            // el filtro de orden solo aparece al abrir el buscador con este botón
+            setOnClickListener { viaButton = true; openKeyboard(); render() }
+        }
+        val prompt = dots(4f, pal.accent).apply { text = ">"; align = 0; setPadding(0, 0, px(12f), 0) }
+        query = dots(4f).apply { align = 0 }
+        val more = dots(4f, pal.fg).apply {
+            text = "···"; align = 2
+            setPadding(px(24f), px(12f), 0, px(12f))
+            contentDescription = "Ajustes"
+            setOnClickListener { openSettings() }
+        }
+        bar.addView(prompt)
+        bar.addView(query, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(more)
+        val sep = View(this).apply { setBackgroundColor(pal.dim); alpha = 0.35f }
+
+        // Campo de texto real, invisible: recibe el teclado; lo que se ve es la matriz de puntos
+        input = EditText(this).apply {
+            alpha = 0f
+            isSingleLine = true
+            isCursorVisible = false
+            background = null
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = render()
+            })
+            setOnEditorActionListener { _, id, ev ->
+                val go = id == EditorInfo.IME_ACTION_GO ||
+                    (ev?.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)
+                if (go) best?.let { launch(it) }
+                go
+            }
+            setOnFocusChangeListener { _, _ -> render() }
+        }
+
+        col.addView(clock, full())
+        col.addView(date, full())
+        col.addView(info, full())
+        col.addView(hint, full())
+        col.addView(kbHint, full())
+        col.addView(listLabel, full())
+        // Zona central: apps fijadas y, si está activado, el icono del tiempo en la esquina opuesta al lado de las apps
+        weather = WeatherView(this).apply {
+            fg = pal.fg; accent = pal.accent; ghost = pal.ghost; dim = pal.dim
+            align = when (cfg.align) { 0 -> 2; 2 -> 0; else -> 1 }
+            visibility = View.GONE
+            contentDescription = "Tiempo"
+            setOnClickListener {
+                if (!WeatherRepo.openApp(this@MainActivity)) toast("No encuentro una app del tiempo. Elígela en Ajustes.")
+            }
+        }
+        // Selector de orden del buscador: A-Z · RECIENTES · TIPO
+        sortRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+        AppIndex.Sort.values().forEachIndexed { i, m ->
+            val chip = dots(2.2f, pal.dim).apply {
+                text = m.label; align = 0
+                setPadding(0, px(10f), px(22f), px(10f))
+                setOnClickListener { cfg.sortMode = i; scroll.scrollTo(0, 0); render() }
+            }
+            sortChips += chip
+            sortRow.addView(chip)
+        }
+        col.addView(sortRow, full())
+        scroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list, FrameLayout.LayoutParams(-1, -2))
+        }
+        val middle = FrameLayout(this)
+        middle.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        middle.addView(weather, FrameLayout.LayoutParams(-2, -2).apply {
+            gravity = android.view.Gravity.BOTTOM or when (cfg.align) {
+                0 -> android.view.Gravity.END; 2 -> android.view.Gravity.START; else -> android.view.Gravity.CENTER_HORIZONTAL
+            }
+            bottomMargin = px(16f)
+        })
+        col.addView(middle, LinearLayout.LayoutParams(-1, 0, 1f))
+        col.addView(sep, LinearLayout.LayoutParams(-1, px(1f)))
+        col.addView(bar, full())
+        root.addView(input, FrameLayout.LayoutParams(1, 1))
+        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val s = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                col.setPadding(px(28f) + s.left, px(36f) + s.top, px(28f) + s.right, px(8f) + s.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                col.setPadding(px(28f) + insets.systemWindowInsetLeft, px(36f) + insets.systemWindowInsetTop,
+                    px(28f) + insets.systemWindowInsetRight, px(8f) + insets.systemWindowInsetBottom)
+            }
+            insets
+        }
+        installGestures()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) Keyboard.onFocus(this)
+    }
+
+    /** El buscador se abrió con el botón ">" (y no tecleando o al volver a inicio). */
+    private var viaButton = false
+    private val searching get() = ::input.isInitialized && (input.hasFocus() || input.text.isNotEmpty())
+
+    private fun render() {
+        if (!::list.isInitialized) return
+        updateClock()
+        hint.visibility = if (cfg.hideDefaultHint || HomeRole.isDefault(this)) View.GONE else View.VISIBLE
+        kbHint.visibility = if (cfg.hideKeyboardHint || Keyboard.state(this) == 2) View.GONE else View.VISIBLE
+        val q = input.text.toString()
+        query.text = q
+        list.removeAllViews()
+        best = null
+        handler.removeCallbacks(autoOpen)
+        showWeather()
+        // Al buscar se oculta la hora para dejar sitio a la lista
+        val head = if (searching) View.GONE else View.VISIBLE
+        clock.visibility = head; date.visibility = head; info.visibility = head
+        if (searching) { hint.visibility = View.GONE; kbHint.visibility = View.GONE }
+        listLabel.setPadding(0, px(if (searching) 4f else 44f), 0, px(if (searching) 4f else 16f))
+
+        if (!searching) {
+            // Portada: solo las apps fijadas
+            sortRow.visibility = View.GONE
+            viaButton = false
+            val byKey = apps.associateBy { it.key }
+            val shown = cfg.pinned.mapNotNull { byKey[it] }.take(cfg.homeCount)
+            listLabel.text = ""
+            if (shown.isEmpty()) {
+                list.addView(dots(2f, pal.dim).apply { text = "ESCRIBE PARA BUSCAR" }, full())
+                list.addView(dots(2f, pal.dim).apply { text = "MANTEN PULSADO PARA FIJAR"; setPadding(0, px(10f), 0, 0) }, full())
+            }
+            shown.forEach { list.addView(appRow(it, false), LinearLayout.LayoutParams(-1, px(48f))) }
+            return
+        }
+
+        // Buscador: lista completa ordenada, o resultados de lo escrito
+        sortRow.visibility = if (viaButton) View.VISIBLE else View.GONE
+        val mode = AppIndex.Sort.values()[cfg.sortMode.coerceIn(0, 2)]
+        sortChips.forEachIndexed { i, c -> c.color = if (i == mode.ordinal) pal.accent else pal.dim }
+
+        val shown: List<App>
+        if (q.isEmpty()) {
+            shown = AppIndex.sort(this, apps, mode)
+            listLabel.text = "${apps.size} APPS"
+        } else {
+            val scored = (apps + SETTINGS + EXIT).mapNotNull { a -> AppIndex.score(this, a, q)?.let { a to it } }
+            best = scored.minByOrNull { it.second }?.first
+            // una sola coincidencia: se abre sola tras una pausa corta (si sigues escribiendo, se cancela)
+            val only = scored.singleOrNull()?.first
+            if (cfg.autoOpen && only != null && only.component.packageName != "#" && q.length >= 2) {
+                handler.postDelayed(autoOpen, AUTO_OPEN_MS)
+            }
+            // dentro de cada nivel de coincidencia se respeta el orden elegido
+            val order = AppIndex.sort(this, scored.map { it.first }, mode).withIndex().associate { it.value.key to it.index }
+            shown = scored.sortedWith(compareBy({ if (mode == AppIndex.Sort.KIND) AppIndex.kindOf(this, it.first).ordinal else 0 },
+                { it.second }, { order[it.first.key] ?: 0 })).map { it.first }.take(80)
+            listLabel.text = when {
+                shown.isEmpty() -> "SIN RESULTADOS"
+                cfg.autoOpen && shown.size == 1 && best!!.component.packageName != "#" && q.length >= 2 ->
+                    "ABRIENDO ${DotFont.normalize(best!!.label).take(16)}"
+                else -> "INTRO = ${DotFont.normalize(best!!.label).take(18)}"
+            }
+        }
+        var lastKind: Kind? = null
+        shown.forEach { app ->
+            if (mode == AppIndex.Sort.KIND && app.component.packageName != "#") {
+                val k = AppIndex.kindOf(this, app)
+                if (k != lastKind) {
+                    lastKind = k
+                    list.addView(dots(1.8f, pal.dim).apply { text = k.label; setPadding(0, px(16f), 0, px(6f)) }, full())
+                }
+            }
+            list.addView(appRow(app, highlight = app === best), LinearLayout.LayoutParams(-1, px(48f)))
+        }
+    }
+
+    private fun appRow(app: App, highlight: Boolean) = dots(3.2f, if (highlight) pal.accent else pal.fg).apply {
+        text = app.label
+        setOnClickListener { launch(app) }
+        setOnLongClickListener { if (app.component.packageName != "#") appMenu(app); true }
+    }
+
+    // ---------- Reloj, fecha, batería ----------
+    private val tick = object : Runnable {
+        override fun run() {
+            updateClock()
+            handler.removeCallbacks(this)
+            handler.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 30)
+        }
+    }
+
+    private var blinkOn = true
+    /** Animación: ~12 fotogramas por segundo, solo mientras la portada está visible. */
+    private val frame = object : Runnable {
+        override fun run() {
+            val t = (System.nanoTime() - t0) / 1e9f
+            if (cfg.animate) { wallDrawable.time = t; root.invalidate() }
+            if (weather.visibility == View.VISIBLE) { weather.time = t; weather.invalidate() }
+            if (cfg.animate || weather.visibility == View.VISIBLE) handler.postDelayed(this, 83)
+        }
+    }
+
+    // ---------- Tiempo ----------
+    private fun showWeather() {
+        val code = cfg.wxCode
+        if (!cfg.weather || code < 0 || searching) { weather.visibility = View.GONE; return }
+        weather.sky = Sky.from(code, cfg.wxDay)
+        weather.temp = cfg.wxTemp
+        val wasHidden = weather.visibility != View.VISIBLE
+        weather.visibility = View.VISIBLE
+        if (wasHidden) { handler.removeCallbacks(frame); handler.post(frame) }
+    }
+
+    private fun updateWeather() {
+        showWeather()
+        if (cfg.weather && WeatherRepo.isStale(this)) WeatherRepo.refresh(this) { if (!isFinishing) showWeather() }
+    }
+
+    private val blink = object : Runnable {
+        override fun run() {
+            blinkOn = !blinkOn
+            query.cursorOn = blinkOn
+            handler.postDelayed(this, 530)
+        }
+    }
+
+    private val dayNames = arrayOf("DOM", "LUN", "MAR", "MIE", "JUE", "VIE", "SAB")
+    private val monthNames = arrayOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+
+    private fun updateClock() {
+        val c = Calendar.getInstance()
+        val is24 = android.text.format.DateFormat.is24HourFormat(this)
+        val h = if (is24) c.get(Calendar.HOUR_OF_DAY) else c.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+        clock.text = "%02d:%02d".format(h, c.get(Calendar.MINUTE))
+        clock.ghost = if (cfg.ghostDots) pal.ghost else null
+        clock.accentChars = setOf(2) // los dos puntos, en el color de acento
+        date.text = "%s %02d %s".format(dayNames[c.get(Calendar.DAY_OF_WEEK) - 1], c.get(Calendar.DAY_OF_MONTH),
+            monthNames[c.get(Calendar.MONTH)])
+        info.text = when {
+            battery < 0 -> ""
+            charging -> "BAT $battery% +"
+            else -> "BAT $battery%"
+        }
+        info.color = if (battery in 0..15 && !charging) pal.accent else pal.dim
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val l = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val s = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            battery = if (l >= 0) l * 100 / s else -1
+            val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+            if (::info.isInitialized) updateClock()
+        }
+    }
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { apps = Apps.load(c); render() }
+    }
+
+    // ---------- Búsqueda y apertura ----------
+    private fun launch(app: App) {
+        when (app) {
+            SETTINGS -> openSettings()
+            EXIT -> ExitLauncher.show(this, light = pal.isLight)
+            else -> {
+                if (!Apps.launch(this, app.key)) apps = Apps.load(this)
+                @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+            }
+        }
+        handler.postDelayed({ reset() }, 300)
+    }
+
+    private fun openSettings() {
+        hideKeyboard()
+        startActivity(Intent(this, SettingsActivity::class.java))
+    }
+
+    private fun requestDefault() {
+        @Suppress("DEPRECATION")
+        try { startActivityForResult(HomeRole.requestIntent(this), REQ_HOME) } catch (_: Exception) { safeStart(HomeRole.settingsIntent()) }
+    }
+
+    private fun appMenu(app: App) {
+        val favs = cfg.pinned
+        val idx = favs.indexOf(app.key)
+        val opts = mutableListOf<Pair<String, () -> Unit>>()
+        if (idx >= 0) {
+            opts += "Quitar de inicio" to { cfg.pinned = favs - app.key; builtRev = cfg.rev; render() }
+            if (idx > 0) opts += "Subir" to {
+                cfg.pinned = favs.toMutableList().apply { removeAt(idx); add(idx - 1, app.key) }; builtRev = cfg.rev; render()
+            }
+            if (idx < favs.size - 1) opts += "Bajar" to {
+                cfg.pinned = favs.toMutableList().apply { removeAt(idx); add(idx + 1, app.key) }; builtRev = cfg.rev; render()
+            }
+        } else {
+            opts += "Fijar en inicio" to {
+                val visible = favs.filter { k -> apps.any { it.key == k } }
+                if (visible.size >= cfg.homeCount)
+                    toast("Inicio ya tiene ${cfg.homeCount} apps. Quita una o sube el número en Ajustes.")
+                else { cfg.pinned = visible + app.key; builtRev = cfg.rev; reset(); render() }
+            }
+        }
+        opts += "Usar al deslizar ←" to { cfg.swipeLeft = app.key; builtRev = cfg.rev; toast("Deslizar ← abre ${app.label}") }
+        opts += "Usar al deslizar →" to { cfg.swipeRight = app.key; builtRev = cfg.rev; toast("Deslizar → abre ${app.label}") }
+        opts += "Información de la app" to {
+            safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}")))
+        }
+        opts += "Desinstalar" to {
+            @Suppress("DEPRECATION")
+            safeStart(Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:${app.component.packageName}")))
+        }
+        Dialogs.builder(this, pal.isLight).setTitle(app.label)
+            .setItems(opts.map { it.first }.toTypedArray()) { _, w -> opts[w].second() }.show()
+    }
+
+    // ---------- Gestos ----------
+    private var detector: GestureDetector? = null
+
+    private fun installGestures() {
+        detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val s = e1 ?: return false
+                val dx = e2.x - s.x
+                val dy = e2.y - s.y
+                if (abs(dx) > abs(dy) * 1.3f && abs(dx) > dp(70f)) {
+                    // ← (el dedo va hacia la izquierda) / → (hacia la derecha)
+                    val key = if (dx < 0) cfg.swipeLeft else cfg.swipeRight
+                    if (key.isNotEmpty()) {
+                        if (!Apps.launch(this@MainActivity, key)) toast("La app ya no está instalada")
+                        else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+                    } else toast("Elige qué app abrir en Ajustes › Deslizar")
+                    return true
+                }
+                if (abs(dy) > abs(dx) && abs(dy) > dp(60f)) {
+                    if (dy > 0) { if (isKeyboardOpen()) hideKeyboard() else expandNotifications(); return true }
+                    // Hacia arriba abre el buscador, salvo si empieza en el borde de abajo (ese gesto es del sistema)
+                    // o si ya estás buscando (entonces el gesto desplaza la lista)
+                    if (searching || s.y > root.height - dp(110f)) return false
+                    openKeyboard(); render()
+                    return true
+                }
+                return false
+            }
+        })
+            // tocar cualquier hueco abre el buscador (sin el filtro de orden, que solo sale con ">")
+        root.setOnClickListener { openKeyboard(); render() }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val fling = detector?.onTouchEvent(ev) == true && ev.action == MotionEvent.ACTION_UP
+        if (fling) {
+            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+            super.dispatchTouchEvent(cancel); cancel.recycle()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!input.hasFocus() && event.isPrintingKey) {
+            input.requestFocus(); input.append(event.unicodeChar.toChar().toString()); return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // ---------- Utilidades ----------
+    private fun openKeyboard() {
+        input.requestFocus()
+        input.setSelection(input.text.length)
+        getSystemService(InputMethodManager::class.java)?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideKeyboard() {
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken, 0)
+        input.clearFocus()
+    }
+
+    private fun isKeyboardOpen(): Boolean =
+        Build.VERSION.SDK_INT >= 30 && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+
+    @SuppressLint("WrongConstant")
+    private fun expandNotifications() {
+        try {
+            val sb = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        } catch (_: Exception) { }
+    }
+
+    private fun safeStart(i: Intent) {
+        try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
+    }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+}
+
+object SystemBars {
+    fun apply(window: android.view.Window, light: Boolean, bg: Int) {
+        window.decorView.setBackgroundColor(bg)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            val l = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) l else 0, l)
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                (if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0)
+        }
+    }
+}
+
+object Dialogs {
+    fun builder(a: Activity, light: Boolean) = AlertDialog.Builder(
+        a, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert
+    )
+}
+
+/** Salida de emergencia: abrir otro launcher instalado o cambiar el predeterminado. */
+object ExitLauncher {
+    fun show(a: Activity, light: Boolean) {
+        val others = HomeRole.others(a)
+        val opts = others.map { "Abrir ${it.first}" } + "Cambiar launcher predeterminado" + "Ajustes del móvil"
+        Dialogs.builder(a, light).setTitle("Salir de Punto")
+            .setItems(opts.toTypedArray()) { _, w ->
+                try {
+                    when {
+                        w < others.size -> a.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                            .setComponent(others[w].second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        w == others.size -> a.startActivity(HomeRole.settingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        else -> a.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } catch (_: Exception) {
+                    a.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+}

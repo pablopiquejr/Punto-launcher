@@ -1,0 +1,191 @@
+package com.tinta.launcher
+
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import java.text.Collator
+import java.util.Locale
+
+data class App(val label: String, val component: ComponentName) {
+    val key: String get() = component.flattenToString()
+}
+
+/** Ajustes guardados, compartidos por todas las pantallas. */
+class Config(ctx: Context) {
+    private val p = ctx.getSharedPreferences("tinta", Context.MODE_PRIVATE)
+
+    var wallpaper: String
+        get() = p.getString("wall", Wallpapers.DEFAULT)!!
+        set(v) = edit { putString("wall", v) }
+    var homeCount: Int
+        get() = p.getInt("count", 5)
+        set(v) = edit { putInt("count", v) }
+    /** 0 izquierda, 1 centro, 2 derecha */
+    var align: Int
+        get() = p.getInt("align", 0)
+        set(v) = edit { putInt("align", v) }
+    var swipeLeft: String
+        get() = p.getString("swipeL", "")!!
+        set(v) = edit { putString("swipeL", v) }
+    var swipeRight: String
+        get() = p.getString("swipeR", "")!!
+        set(v) = edit { putString("swipeR", v) }
+    /** Vacío = detectar automáticamente la app del reloj */
+    var clockApp: String
+        get() = p.getString("clock", "")!!
+        set(v) = edit { putString("clock", v) }
+    var ghostDots: Boolean
+        get() = p.getBoolean("ghost", true)
+        set(v) = edit { putBoolean("ghost", v) }
+    var autoKeyboard: Boolean
+        get() = p.getBoolean("autokb", false)
+        set(v) = edit { putBoolean("autokb", v) }
+    var hideKeyboardHint: Boolean
+        get() = p.getBoolean("nokbhint", false)
+        set(v) = edit { putBoolean("nokbhint", v) }
+    /** Se abrió la pantalla de teclados; al volver, ofrecer elegir el de Punto. */
+    var keyboardPending: Boolean
+        get() = p.getBoolean("kbPending", false)
+        set(v) = p.edit().putBoolean("kbPending", v).apply()
+    var hideDefaultHint: Boolean
+        get() = p.getBoolean("nohint", false)
+        set(v) = edit { putBoolean("nohint", v) }
+    /** En el buscador, si solo hay una app que coincide, abrirla sola. */
+    var autoOpen: Boolean
+        get() = p.getBoolean("autoOpen", true)
+        set(v) = edit { putBoolean("autoOpen", v) }
+    var animate: Boolean
+        get() = p.getBoolean("anim", true)
+        set(v) = edit { putBoolean("anim", v) }
+    /** Copiar el fondo elegido al fondo del sistema (inicio y bloqueo). */
+    var syncSystem: Boolean
+        get() = p.getBoolean("sync", true)
+        set(v) = edit { putBoolean("sync", v) }
+    var weather: Boolean
+        get() = p.getBoolean("weather", false)
+        set(v) = edit { putBoolean("weather", v) }
+    /** Vacío = app del tiempo de Nothing (o la que se encuentre) */
+    var weatherApp: String
+        get() = p.getString("weatherApp", "")!!
+        set(v) = edit { putString("weatherApp", v) }
+
+    // Última lectura del tiempo (no cuenta como cambio de ajustes)
+    var wxCode: Int
+        get() = p.getInt("wxCode", -1)
+        set(v) = p.edit().putInt("wxCode", v).apply()
+    var wxTemp: Int
+        get() = p.getInt("wxTemp", 0)
+        set(v) = p.edit().putInt("wxTemp", v).apply()
+    var wxDay: Boolean
+        get() = p.getBoolean("wxDay", true)
+        set(v) = p.edit().putBoolean("wxDay", v).apply()
+    var wxTime: Long
+        get() = p.getLong("wxTime", 0L)
+        set(v) = p.edit().putLong("wxTime", v).apply()
+
+    /** Orden del buscador (0 A-Z, 1 recientes, 2 tipo). No cuenta como cambio de ajustes. */
+    var sortMode: Int
+        get() = p.getInt("sort", 0)
+        set(v) = p.edit().putInt("sort", v).apply()
+
+    var pinned: List<String>
+        get() = p.getString("favs", "")!!.split("\n").filter { it.isNotBlank() }
+        set(v) = edit { putString("favs", v.joinToString("\n")) }
+
+    /** Cambia con cada ajuste: la portada lo usa para saber si debe redibujarse entera. */
+    val rev: Int get() = p.getInt("rev", 0)
+
+    private fun edit(f: android.content.SharedPreferences.Editor.() -> Unit) =
+        p.edit().apply(f).putInt("rev", rev + 1).apply()
+}
+
+object Apps {
+    /** Solo para pruebas: sustituye la lista de apps instaladas. */
+    @JvmStatic var sourceForTests: (() -> List<App>)? = null
+
+    fun load(ctx: Context): List<App> {
+        val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
+        val src = sourceForTests?.invoke() ?: ctx.getSystemService(LauncherApps::class.java)
+            .getActivityList(null, Process.myUserHandle())
+            .filter { it.componentName.packageName != ctx.packageName }
+            .map { App(it.label.toString(), it.componentName) }
+        return src.sortedWith { a, b -> collator.compare(a.label, b.label) }
+    }
+
+    fun launch(ctx: Context, key: String): Boolean {
+        val cn = ComponentName.unflattenFromString(key) ?: return false
+        if (Blocker.gate(ctx, key)) return true // en pausa o límite diario: primero los problemas
+        return try {
+            ctx.getSystemService(LauncherApps::class.java).startMainActivity(cn, Process.myUserHandle(), null, null)
+            AppIndex.recordLaunch(ctx, key)
+            true
+        } catch (e: Exception) {
+            // la actividad pudo cambiar tras una actualización: abrir el paquete
+            ctx.packageManager.getLaunchIntentForPackage(cn.packageName)?.let {
+                ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            } ?: false
+        }
+    }
+
+    fun labelOf(ctx: Context, key: String): String? {
+        if (key.isEmpty()) return null
+        return load(ctx).firstOrNull { it.key == key }?.label
+    }
+
+    /** Abre la app del reloj: la elegida en ajustes, o la que gestiona las alarmas, o una conocida. */
+    fun openClock(ctx: Context) {
+        val cfg = Config(ctx)
+        if (cfg.clockApp.isNotEmpty() && launch(ctx, cfg.clockApp)) return
+        val pm = ctx.packageManager
+        val pkg = pm.resolveActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName
+        val known = listOf(pkg, "com.google.android.deskclock", "com.android.deskclock",
+            "com.sec.android.app.clockpackage", "com.oneplus.deskclock", "com.miui.clock",
+            "com.coloros.alarmclock", "com.huawei.deskclock", "com.nothing.deskclock")
+        for (k in known.filterNotNull()) {
+            if (k == "android") continue
+            pm.getLaunchIntentForPackage(k)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
+        }
+        try {
+            ctx.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) { }
+    }
+}
+
+object HomeRole {
+    fun isDefault(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val rm = ctx.getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) return rm.isRoleHeld(RoleManager.ROLE_HOME)
+        }
+        val ri = ctx.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        return ri?.activityInfo?.packageName == ctx.packageName
+    }
+
+    /** Intent del diálogo del sistema "¿Usar Punto como app de inicio?" (o la pantalla de ajustes equivalente). */
+    fun requestIntent(ctx: Context): Intent {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val rm = ctx.getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME))
+                return rm.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        }
+        return settingsIntent()
+    }
+
+    fun settingsIntent() = Intent(android.provider.Settings.ACTION_HOME_SETTINGS)
+
+    /** Otros launchers instalados (para la salida de emergencia). */
+    fun others(ctx: Context): List<Pair<String, ComponentName>> {
+        val pm = ctx.packageManager
+        return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
+            .map { it.activityInfo }
+            .filter { it.packageName != ctx.packageName && !it.name.endsWith("FallbackHome") }
+            .map { it.loadLabel(pm).toString() to ComponentName(it.packageName, it.name) }
+            .distinctBy { it.second }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo">#000000</color>
+    <color name="punto">#F2F2F2</color>
+    <color name="rojo">#D71921</color>
+</resources>
