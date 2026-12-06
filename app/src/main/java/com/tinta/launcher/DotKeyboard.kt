@@ -204,12 +204,19 @@ class KeyboardView(ctx: Context) : View(ctx) {
         applyTheme()
         isHapticFeedbackEnabled = true
         setOnApplyWindowInsetsListener { _, insets ->
-            val b = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            val raw = if (Build.VERSION.SDK_INT >= 30) maxOf(
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom,
+                insets.getInsets(WindowInsets.Type.tappableElement()).bottom)
             else @Suppress("DEPRECATION") insets.systemWindowInsetBottom
+            // Con gestos, Android pinta debajo del teclado los botones "ocultar" y "cambiar teclado":
+            // se deja siempre hueco suficiente para ellos (la barra con gestos mide menos que esos botones)
+            val b = if (raw > 0) maxOf(raw, (52 * d).toInt()) else 0
             if (b != bottomInset) { bottomInset = b; requestLayout() }
             insets
         }
     }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); requestApplyInsets() }
 
     fun applyTheme() {
         val pal = Wallpapers.byId(Config(context).wallpaper).palette
