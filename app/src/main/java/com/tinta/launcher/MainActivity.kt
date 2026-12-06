@@ -46,6 +46,9 @@ class MainActivity : Activity() {
         // Entradas especiales que aparecen al buscar
         private val SETTINGS = App("Ajustes de Punto", ComponentName("#", "settings"))
         private const val AUTO_OPEN_MS = 450L
+        /** Paso de la cuadrícula madre (el fondo). Los tamaños de punto de Punto son divisiones de él:
+         *  12 (hora), 6 (icono del tiempo), 4 (buscador), 3 (fecha y apps), 2,4 / 2 / 1,5 (textos pequeños). */
+        const val GRID_DP = 12f
         private val EXIT = App("Salir del launcher", ComponentName("#", "exit"))
     }
 
@@ -152,9 +155,9 @@ class MainActivity : Activity() {
         pal = wall.palette
         SystemBars.apply(window, pal.isLight, pal.bg)
 
-        wallDrawable = WallpaperDrawable(wall, dp(11f), animated = cfg.animate)
+        wallDrawable = WallpaperDrawable(wall, dp(GRID_DP), animated = cfg.animate)
         root = FrameLayout(this).apply { background = wallDrawable }
-        LedGrid.pitch = dp(11f)
+        LedGrid.pitch = dp(GRID_DP)
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             // mismo origen que usa el fondo: el sobrante repartido a ambos lados
             val p = LedGrid.pitch

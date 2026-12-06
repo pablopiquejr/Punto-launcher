@@ -89,7 +89,7 @@ class WallpaperActivity : Activity() {
     /** Miniatura con proporción de móvil; marco de acento si es el fondo actual. */
     private class Thumb(ctx: Context, w: Wallpaper, private val selected: Boolean, accent: Int, edge: Int) : View(ctx) {
         private val d = ctx.resources.displayMetrics.density
-        private val drawable = WallpaperDrawable(w, 11f * d * 0.3f, cache = false)
+        private val drawable = WallpaperDrawable(w, MainActivity.GRID_DP * d * 0.3f, cache = false)
         private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (selected) 3f * d else 1f * d

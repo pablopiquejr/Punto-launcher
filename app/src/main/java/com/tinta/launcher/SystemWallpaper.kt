@@ -15,7 +15,7 @@ object SystemWallpaper {
         val app = ctx.applicationContext
         val wall = Wallpapers.byId(Config(app).wallpaper)
         val (w, h) = screenSize(app)
-        val pitch = 11f * app.resources.displayMetrics.density
+        val pitch = MainActivity.GRID_DP * app.resources.displayMetrics.density
         Thread {
             val ok = try {
                 val bmp = WallpaperDrawable(wall, pitch).render(w, h, 0f)

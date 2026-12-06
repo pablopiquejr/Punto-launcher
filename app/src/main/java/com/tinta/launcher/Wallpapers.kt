@@ -213,7 +213,7 @@ class WallpaperDrawable(
     /** Segundos desde el inicio de la animación. */
     var time = 0f
 
-    private val baseAlpha get() = if (w.palette.isLight) 0.13f else 0.17f
+    private val baseAlpha get() = if (w.palette.isLight) 0.10f else 0.13f
     /** Color exacto de un LED apagado del fondo (para que otros elementos lo imiten). */
     val offColor: Int get() {
         val p = w.palette; val a = baseAlpha
@@ -276,8 +276,7 @@ class WallpaperDrawable(
         if (!w.pattern.baseGrid) return
         paint.color = pal.dot
         paint.alpha = (baseAlpha * 255).toInt()
-        // LED apagado: del mismo tamaño que los puntos de texto que caen encima (paso/3 × 0,4)
-        val rad = pitch * 0.135f
+        val rad = pitch * 0.36f * 0.5f
         grid(width, height) { x, y, _, _ -> c.drawCircle(ox + x, oy + y, rad, paint) }
     }
 
