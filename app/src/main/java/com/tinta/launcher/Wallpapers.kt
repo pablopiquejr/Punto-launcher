@@ -213,7 +213,15 @@ class WallpaperDrawable(
     /** Segundos desde el inicio de la animación. */
     var time = 0f
 
-    private val baseAlpha get() = if (w.palette.isLight) 0.10f else 0.13f
+    private val baseAlpha get() = if (w.palette.isLight) 0.13f else 0.17f
+    /** Color exacto de un LED apagado del fondo (para que otros elementos lo imiten). */
+    val offColor: Int get() {
+        val p = w.palette; val a = baseAlpha
+        return android.graphics.Color.rgb(
+            (android.graphics.Color.red(p.bg) + (android.graphics.Color.red(p.dot) - android.graphics.Color.red(p.bg)) * a).toInt(),
+            (android.graphics.Color.green(p.bg) + (android.graphics.Color.green(p.dot) - android.graphics.Color.green(p.bg)) * a).toInt(),
+            (android.graphics.Color.blue(p.bg) + (android.graphics.Color.blue(p.dot) - android.graphics.Color.blue(p.bg)) * a).toInt())
+    }
     private val maxAlpha = 0.62f // los puntos del fondo nunca compiten del todo con el texto
 
     override fun draw(canvas: Canvas) {
@@ -268,7 +276,8 @@ class WallpaperDrawable(
         if (!w.pattern.baseGrid) return
         paint.color = pal.dot
         paint.alpha = (baseAlpha * 255).toInt()
-        val rad = pitch * 0.36f * 0.5f
+        // LED apagado: del mismo tamaño que los puntos de texto que caen encima (paso/3 × 0,4)
+        val rad = pitch * 0.135f
         grid(width, height) { x, y, _, _ -> c.drawCircle(ox + x, oy + y, rad, paint) }
     }
 

@@ -442,7 +442,8 @@ class MainActivity : Activity() {
         val is24 = android.text.format.DateFormat.is24HourFormat(this)
         val h = if (is24) c.get(Calendar.HOUR_OF_DAY) else c.get(Calendar.HOUR).let { if (it == 0) 12 else it }
         clock.text = "%02d:%02d".format(h, c.get(Calendar.MINUTE))
-        clock.ghost = if (cfg.ghostDots) pal.ghost else null
+        // puntos apagados de la hora: el mismo color que los LEDs apagados del fondo
+        clock.ghost = if (cfg.ghostDots) (if (Wallpapers.byId(cfg.wallpaper).pattern.baseGrid) wallDrawable.offColor else pal.ghost) else null
         clock.accentChars = setOf(2) // los dos puntos, en el color de acento
         date.text = "%s %02d %s".format(dayNames[c.get(Calendar.DAY_OF_WEEK) - 1], c.get(Calendar.DAY_OF_MONTH),
             monthNames[c.get(Calendar.MONTH)])

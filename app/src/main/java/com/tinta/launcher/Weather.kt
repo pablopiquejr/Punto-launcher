@@ -162,7 +162,8 @@ class WeatherView(ctx: Context) : View(ctx) {
             val y = (row + 0.5f) / N * 2f - 1f
             val (i, hot) = shade(s, x, y, col, row, time)
             val cx = x0 + col * pitch + pitch / 2; val cy = y0 + row * pitch + pitch / 2
-            if (i <= 0.02f) { paint.color = ghost; c.drawCircle(cx, cy, r * 0.6f, paint); continue }
+            // apagado: no se dibuja nada, se ve el fondo de pantalla tal cual (mismo color, mismos LEDs)
+            if (i <= 0.02f) continue
             paint.color = if (hot) accent else fg
             paint.alpha = (90 + 165 * i).toInt().coerceAtMost(255)
             c.drawCircle(cx, cy, r * (0.6f + 0.4f * i), paint)

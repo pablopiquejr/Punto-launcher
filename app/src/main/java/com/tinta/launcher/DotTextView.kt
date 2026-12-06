@@ -132,7 +132,9 @@ class DotTextView(ctx: Context) : View(ctx) {
             for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) {
                 val lit = g[row * DotFont.W + col]
                 if (lit) paint.color = on else paint.color = ghost ?: continue
-                c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
+                // un LED apagado es igual que los del fondo: mismo color y mismo tamaño
+                val rr = if (!lit && grid && LedGrid.active) minOf(r, LedGrid.pitch * 0.135f) else r
+                c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, rr, paint)
             }
             x0 += charW
         }
