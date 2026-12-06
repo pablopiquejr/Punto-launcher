@@ -10,15 +10,29 @@ android {
         applicationId = "com.tinta.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "7.4"
+        // En GitHub Actions el número de versión sube solo con cada publicación
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 12
+        versionName = System.getenv("VERSION_NAME") ?: "7.5"
+        // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: ""}\"")
+    }
+    buildFeatures { buildConfig = true }
+    // Siempre la misma clave: si cambiara, Android no dejaría actualizar sin desinstalar.
+    // En GitHub viene del secreto PUNTO_KEYSTORE_B64; en local, de keystore/punto.jks (no se sube).
+    val keyFile = System.getenv("PUNTO_KEYSTORE")?.let { file(it) } ?: rootProject.file("keystore/punto.jks")
+    signingConfigs {
+        create("punto") {
+            storeFile = keyFile
+            storePassword = System.getenv("PUNTO_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("PUNTO_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("PUNTO_KEY_PASSWORD") ?: "android"
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Firmado con la clave de depuración para poder instalarlo directamente
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keyFile.exists()) "punto" else "debug")
         }
     }
     compileOptions {

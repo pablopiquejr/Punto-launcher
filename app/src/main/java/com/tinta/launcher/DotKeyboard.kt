@@ -22,7 +22,9 @@ import android.view.inputmethod.InputMethodManager
 /**
  * Teclado con teclas dibujadas en matriz de puntos.
  * - Mayúsculas: un toque = una letra; doble toque = bloqueo. Se activa solo al empezar frase.
- * - Mantener pulsada una vocal = vocal con tilde; mantener Q..P = número; mantener el espacio = cambiar de teclado.
+ * - Distribución como Gboard: ?123 para números y símbolos, =\< para más símbolos.
+ * - Mantener pulsada una tecla abre sus opciones (fila de arriba: número; vocales: tildes) y se desliza para elegir.
+ * - Mantener el espacio = cambiar de teclado.
  * - Mantener borrar = borrado continuo.
  */
 class DotKeyboardService : InputMethodService() {
@@ -105,7 +107,12 @@ class KeyboardView(ctx: Context) : View(ctx) {
         fun switchIme()
     }
 
-    private class Key(val label: String, val w: Float = 1f, val type: Int = CHAR, val alt: String? = null) {
+    /**
+     * [pops]: opciones al mantener pulsada (la primera queda elegida; se desliza para elegir otra).
+     * [hint]: número pequeño en la esquina, como en Gboard. [target]: página a la que lleva una tecla de modo.
+     */
+    private class Key(val label: String, val w: Float = 1f, val type: Int = CHAR,
+                      val pops: List<String> = emptyList(), val hint: String? = null, val target: Int = 0) {
         val rect = RectF()
     }
 
@@ -117,21 +124,40 @@ class KeyboardView(ctx: Context) : View(ctx) {
         private const val SPACE = 4
         private const val MODE = 5
 
-        private val ACCENTS = mapOf("A" to "Á", "E" to "É", "I" to "Í", "O" to "Ó", "U" to "Ú", "N" to "Ñ")
-        private val DIGITS = mapOf("Q" to "1", "W" to "2", "R" to "4", "T" to "5", "Y" to "6", "P" to "0")
+        // Igual que Gboard en español: fila de arriba con números al mantener, vocales con sus tildes
+        private val POPS = mapOf(
+            "Q" to listOf("1"), "W" to listOf("2"), "E" to listOf("3", "é", "è", "ë", "ê"), "R" to listOf("4"),
+            "T" to listOf("5"), "Y" to listOf("6"), "U" to listOf("7", "ú", "ü", "ù", "û"), "I" to listOf("8", "í", "ï", "ì", "î"),
+            "O" to listOf("9", "ó", "ò", "ö", "ô", "º"), "P" to listOf("0"),
+            "A" to listOf("á", "à", "ä", "â", "ª"), "C" to listOf("ç"), "N" to listOf("ñ"),
+            "." to listOf("…", "?", "!", ",", ";", ":", "-", "'", "\""),
+            "?" to listOf("¿"), "!" to listOf("¡"), "€" to listOf("$", "£", "¥", "¢"), "-" to listOf("_", "–", "—"),
+            "\"" to listOf("«", "»", "“", "”"), "'" to listOf("‘", "’"), "%" to listOf("‰"),
+        )
+        private fun k(c: String, w: Float = 1f) = Key(c, w, pops = POPS[c] ?: emptyList())
 
+        /** Página 0: letras. */
         private fun letters(): List<List<Key>> = listOf(
-            "QWERTYUIOP".map { c -> Key("$c", alt = ACCENTS["$c"] ?: DIGITS["$c"]) },
-            "ASDFGHJKLÑ".map { c -> Key("$c", alt = ACCENTS["$c"]) },
-            listOf(Key("⇧", 1.5f, SHIFT)) + "ZXCVBNM".map { c -> Key("$c", alt = ACCENTS["$c"]) } + Key("⌫", 1.5f, BACK),
-            listOf(Key("123", 1.5f, MODE), Key(",", 1f), Key(" ", 5f, SPACE), Key(".", 1f), Key("↵", 1.5f, ENTER)),
+            "QWERTYUIOP".mapIndexed { i, c -> Key("$c", pops = POPS["$c"]!!, hint = "${(i + 1) % 10}") },
+            "ASDFGHJKLÑ".map { k("$it") },
+            listOf(Key("⇧", 1.5f, SHIFT)) + "ZXCVBNM".map { k("$it") } + Key("⌫", 1.5f, BACK),
+            listOf(Key("?123", 1.5f, MODE, target = 1), k(","), Key(" ", 5f, SPACE), k("."), Key("↵", 1.5f, ENTER)),
         )
 
+        /** Página 1: números y símbolos (como el ?123 de Gboard). */
         private fun symbols(): List<List<Key>> = listOf(
-            "1234567890".map { Key("$it") },
-            listOf("@", "#", "€", "%", "&", "-", "+", "(", ")", "/").map { Key(it) },
-            listOf("¿", "?", "¡", "!", "\"", "'", ":", ";").map { Key(it) } + Key("⌫", 1.5f, BACK),
-            listOf(Key("ABC", 1.5f, MODE), Key(",", 1f), Key(" ", 5f, SPACE), Key(".", 1f), Key("↵", 1.5f, ENTER)),
+            "1234567890".map { k("$it") },
+            listOf("@", "#", "€", "_", "&", "-", "+", "(", ")", "/").map { k(it) },
+            listOf(Key("=\\<", 1.5f, MODE, target = 2)) + listOf("*", "\"", "'", ":", ";", "!", "?").map { k(it) } + Key("⌫", 1.5f, BACK),
+            listOf(Key("ABC", 1.5f, MODE, target = 0), k(","), Key(" ", 5f, SPACE), k("."), Key("↵", 1.5f, ENTER)),
+        )
+
+        /** Página 2: más símbolos (el =\< de Gboard). */
+        private fun symbols2(): List<List<Key>> = listOf(
+            listOf("~", "`", "|", "•", "√", "π", "÷", "×", "¶", "∆").map { k(it) },
+            listOf("£", "¥", "$", "¢", "^", "°", "=", "{", "}", "\\").map { k(it) },
+            listOf(Key("?123", 1.5f, MODE, target = 1)) + listOf("%", "©", "®", "™", "✓", "[", "]").map { k(it) } + Key("⌫", 1.5f, BACK),
+            listOf(Key("ABC", 1.5f, MODE, target = 0), k("<"), Key(" ", 5f, SPACE), k(">"), Key("↵", 1.5f, ENTER)),
         )
     }
 
@@ -140,15 +166,25 @@ class KeyboardView(ctx: Context) : View(ctx) {
         set(v) { field = v; invalidate() }
     var capsLock = false
         set(v) { field = v; invalidate() }
-    var symbols = false
-        set(v) { field = v; rows = if (v) symbols() else letters(); requestLayout(); invalidate() }
+    /** 0 letras, 1 números y símbolos, 2 más símbolos. */
+    private var page = 0
+        set(v) { field = v; rows = when (v) { 1 -> symbols(); 2 -> symbols2(); else -> letters() }; popup = null; requestLayout(); invalidate() }
+    var symbols: Boolean
+        get() = page != 0
+        set(v) { page = if (v) 1 else 0 }
     var enterLabel = "↵"
 
     private var rows = letters()
     private val d = resources.displayMetrics.density
-    private val keyH = 54f * d
-    private val gap = 5f * d
-    private val pad = 4f * d
+    // Medidas parecidas a Gboard: teclas bajas y bien separadas
+    private val keyH = 46f * d
+    private val gap = 6f * d      // entre teclas de una fila
+    private val vGap = 10f * d    // entre filas
+    private val pad = 5f * d
+    // ventanita de opciones al mantener pulsada
+    private var popup: List<String>? = null
+    private var popupSel = 0
+    private val popupRect = RectF()
     private var bottomInset = 0
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handler = Handler(Looper.getMainLooper())
@@ -192,7 +228,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val h = (pad * 2 + rows.size * keyH + (rows.size - 1) * gap + 6 * d).toInt() + bottomInset
+        val h = (pad * 2 + rows.size * keyH + (rows.size - 1) * vGap + 6 * d).toInt() + bottomInset
         setMeasuredDimension(MeasureSpec.getSize(wSpec), h)
     }
 
@@ -211,7 +247,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 k.rect.set(x, y, x + kw, y + keyH)
                 x += kw + gap
             }
-            y += keyH + gap
+            y += keyH + vGap
         }
     }
 
@@ -252,17 +288,32 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 paint.color = dim
                 for (i in -1..1) c.drawCircle(k.rect.centerX() + i * 6 * d, k.rect.centerY(), 1.4f * d, paint)
             }
-            k.alt?.let {
-                // pista de la pulsación larga: tilde, Ñ o número
-                val hint = if (it in listOf("Á", "É", "Í", "Ó", "Ú")) "´" else it
-                if (!symbols) drawDots(c, hint, k.rect.right - 8 * d, k.rect.top + 9 * d, 1.1f * d, dim)
-            }
+            // número pequeño en la esquina de la fila de arriba (mantener = número)
+            k.hint?.let { drawDots(c, it, k.rect.right - 7 * d, k.rect.top + 8 * d, 1.1f * d, dim) }
             if (k.type == SHIFT && capsLock) { paint.color = accent; c.drawCircle(k.rect.centerX(), k.rect.bottom - 7 * d, 2f * d, paint) }
         }
+        drawPopup(c)
     }
+
+    /** Marcas de las letras con tilde (posiciones columna/fila por encima del glifo 5×7). */
+    private val MARKS = mapOf(
+        '\u0301' to listOf(3 to -2, 2 to -1), '\u0300' to listOf(1 to -2, 2 to -1),
+        '\u0308' to listOf(1 to -1, 3 to -1), '\u0302' to listOf(1 to -1, 2 to -2, 3 to -1),
+        '\u0303' to listOf(0 to -1, 1 to -2, 2 to -1, 3 to -2),
+    )
 
     private fun drawDots(c: Canvas, text: String, cx: Float, cy: Float, dot: Float, color: Int) {
         if (text.isEmpty()) return
+        // una letra con tilde (é, ü, ô…): la base y la marca encima, en puntos
+        val nfd = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        if (text.length == 1 && nfd.length == 2 && MARKS.containsKey(nfd[1]) && DotFont.canRender(nfd.substring(0, 1))) {
+            val top = cy - DotFont.H * dot / 2f + dot
+            val left = cx - (DotFont.W * dot) / 2f
+            drawDots(c, nfd.substring(0, 1), cx, cy + dot, dot, color)
+            paint.color = color
+            for ((col, row) in MARKS[nfd[1]]!!) c.drawCircle(left + col * dot + dot / 2, top + row * dot + dot / 2, dot * 0.42f, paint)
+            return
+        }
         val t = if (DotFont.canRender(text)) DotFont.normalize(text) else text
         if (!DotFont.canRender(t)) {
             paint.color = color; paint.textSize = dot * 8f; paint.textAlign = Paint.Align.CENTER
@@ -285,7 +336,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         for (row in rows) for (k in row) {
             if (k.rect.contains(x, y)) return k
             val dx = maxOf(k.rect.left - x, 0f, x - k.rect.right)
-            val dy = maxOf(k.rect.top - y, 0f, y - k.rect.bottom)
+            val dy = maxOf(k.rect.top - y, 0f, y - k.rect.bottom) * gap / vGap
             val dd = dx * dx + dy * dy
             if (dd < bestD) { bestD = dd; best = k }
         }
@@ -297,11 +348,50 @@ class KeyboardView(ctx: Context) : View(ctx) {
         when {
             k.type == BACK -> { longFired = true; repeatDelete.run() }
             k.type == SPACE -> { longFired = true; listener?.switchIme() }
-            k.alt != null && !symbols -> {
+            k.pops.size == 1 -> {
                 longFired = true
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                listener?.text(caseOf(k.alt))
+                listener?.text(caseOf(k.pops[0]))
             }
+            k.pops.size > 1 -> {
+                longFired = true
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                openPopup(k)
+            }
+        }
+    }
+
+    private fun openPopup(k: Key) {
+        val opts = k.pops
+        val cw = maxOf(k.rect.width(), 34f * d)
+        val w = cw * opts.size
+        var left = k.rect.left
+        if (left + w > width - pad) left = width - pad - w
+        if (left < pad) left = pad
+        popupRect.set(left, k.rect.top - keyH - 8 * d, left + w, k.rect.top - 8 * d)
+        if (popupRect.top < 0) popupRect.offset(0f, -popupRect.top)
+        popup = opts; popupSel = 0
+        invalidate()
+    }
+
+    private fun selectPopup(x: Float) {
+        val opts = popup ?: return
+        val cw = popupRect.width() / opts.size
+        val sel = ((x - popupRect.left) / cw).toInt().coerceIn(0, opts.size - 1)
+        if (sel != popupSel) { popupSel = sel; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
+    }
+
+    private fun drawPopup(c: Canvas) {
+        val opts = popup ?: return
+        paint.color = keyBg2; paint.alpha = 255
+        val r = 12f * d
+        paint.color = mix(bg, fg, 0.18f)
+        c.drawRoundRect(popupRect.left - 4 * d, popupRect.top - 4 * d, popupRect.right + 4 * d, popupRect.bottom + 4 * d, r, r, paint)
+        val cw = popupRect.width() / opts.size
+        for ((i, o) in opts.withIndex()) {
+            val cell = RectF(popupRect.left + i * cw, popupRect.top, popupRect.left + (i + 1) * cw, popupRect.bottom)
+            if (i == popupSel) { paint.color = accent; c.drawRoundRect(cell, 9f * d, 9f * d, paint) }
+            drawDots(c, caseOf(o), cell.centerX(), cell.centerY(), 2.8f * d, if (i == popupSel) Color.WHITE else fg)
         }
     }
 
@@ -326,6 +416,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
+                if (popup != null) { selectPopup(e.x); return true }
                 val k = keyAt(e.x, e.y)
                 if (k !== pressed && pressed?.type != BACK) {
                     handler.removeCallbacks(longPress)
@@ -338,12 +429,14 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeatDelete)
                 val k = pressed
                 pressed = null
-                if (k != null && !longFired) release(k)
+                val opts = popup
+                if (opts != null) { popup = null; listener?.text(caseOf(opts[popupSel])) }
+                else if (k != null && !longFired) release(k)
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeatDelete)
-                pressed = null; invalidate()
+                pressed = null; popup = null; invalidate()
             }
         }
         return true
@@ -355,7 +448,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             SPACE -> listener?.text(" ")
             BACK -> listener?.backspace()
             ENTER -> listener?.enter()
-            MODE -> symbols = !symbols
+            MODE -> page = k.target
             SHIFT -> {
                 val now = System.currentTimeMillis()
                 when {

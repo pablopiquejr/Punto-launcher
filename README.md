@@ -101,3 +101,20 @@ Más en la carpeta `capturas/`.
 ./gradlew assembleRelease        # APK en app/build/outputs/apk/release/
 ./gradlew testDebugUnitTest      # pruebas y capturas (app/build/screens/)
 ```
+
+## Actualizarse sola desde GitHub
+Cada `push` a `main` hace que GitHub Actions (`.github/workflows/publicar.yml`) compile Punto, lo firme y lo
+publique como *release* con el APK. En el móvil, **Ajustes de Punto › Actualizaciones**:
+- **Desde GitHub**: `usuario/repositorio` (el repositorio tiene que ser público para poder leer las releases sin clave).
+  Los APK compilados en GitHub ya lo traen puesto.
+- **Actualizar solo**: al volver a inicio, como mucho cada 3 horas, busca una versión nueva, la descarga y la instala.
+- **Buscar actualización**: lo mismo, al momento.
+
+La primera vez Android pide dos cosas: permitir a Punto instalar apps y confirmar la instalación.
+Desde Android 12, las siguientes se instalan sin preguntar (Punto pasa a ser quien instaló Punto).
+
+**Clave de firma (importante):** todas las versiones deben firmarse con la misma clave o Android no deja actualizar.
+Guárdala en GitHub una sola vez: *Settings › Secrets and variables › Actions › New repository secret*,
+nombre `PUNTO_KEYSTORE_B64` y como valor el contenido de `punto-clave-base64.txt`
+(el archivo `punto.jks` en base64). La clave **no** se sube al repositorio.
+Para compilar en local, copia `punto.jks` a `keystore/punto.jks`.

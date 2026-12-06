@@ -100,6 +100,7 @@ class MainActivity : Activity() {
         if (builtRev != cfg.rev) { recreate(); return } // cambió algún ajuste
         Blocker.sync(this)
         if (Blocker(this).enabled) PuzzlePool.refill(this)
+        Updater.maybeAutoCheck(this)
         apps = Apps.load(this)
         render()
         tick.run()

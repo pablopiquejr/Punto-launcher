@@ -124,6 +124,18 @@ class SettingsActivity : Activity() {
             pickApp("Al tocar la hora abrir…", noneLabel = "Reloj del sistema (automático)") { cfg.clockApp = it }
         }
 
+        section("ACTUALIZACIONES")
+        val repo = Updater.repo(this)
+        row("DESDE GITHUB", if (repo.isEmpty()) "SIN CONFIGURAR · TOCA" else repo, accent = repo.isEmpty()) { askRepo() }
+        row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · CADA 3 H COMO MUCHO" else "NO") {
+            Updater.setAuto(this, !Updater.auto(this)); build()
+        }
+        if (repo.isNotEmpty() && !Updater.canInstall(this))
+            row("PERMISO PARA INSTALAR", "NO · ACTIVAR", accent = true) { Updater.openInstallPermission(this) }
+        row("BUSCAR ACTUALIZACION", Updater.status(this).ifEmpty { "VERSION ${Updater.currentCode(this)} · TOCA" }) {
+            Updater.check(this, manual = true) { if (!isFinishing) build() }
+        }
+
         section("EMERGENCIA")
         row("SALIR DEL LAUNCHER", "OTRO LAUNCHER O AJUSTES", accent = true) { ExitLauncher.show(this, pal.isLight) }
         row("AJUSTES DEL MOVIL", ">") { start(Intent(android.provider.Settings.ACTION_SETTINGS)) }
@@ -132,6 +144,18 @@ class SettingsActivity : Activity() {
         box.addView(dots(1.8f, pal.dim).apply { text = "PUNTO ${versionName()}" })
         box.addView(dots(1.8f, pal.dim).apply { text = "MANTEN PULSADA UNA APP PARA FIJARLA"; setPadding(0, px(8f), 0, 0) })
         box.addView(dots(1.8f, pal.dim).apply { text = "ESCRIBE SALIR PARA ESTE MENU"; setPadding(0, px(8f), 0, 0) })
+    }
+
+    private fun askRepo() {
+        val input = android.widget.EditText(this).apply {
+            setText(Updater.repo(this@SettingsActivity)); hint = "usuario/repositorio"; setSingleLine()
+        }
+        val box = android.widget.FrameLayout(this).apply { setPadding(px(22f), px(8f), px(22f), 0); addView(input) }
+        Dialogs.builder(this, pal.isLight).setTitle("Repositorio de GitHub")
+            .setMessage("Punto se actualizará con el APK de la última «release» de este repositorio (tiene que ser público).")
+            .setView(box)
+            .setPositiveButton("Guardar") { _, _ -> Updater.setRepo(this, input.text.toString()); build() }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun versionName() = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (_: Exception) { "" }

@@ -101,20 +101,33 @@ class ScreenshotTest {
     }
 
     @Test fun l_tiempo() { prefs("negro/rejilla", weatherCode = 0); shot(MainActivity::class.java, "11_tiempo_sol") }
+    @Test fun m2_tiempo_nubes() { prefs("negro/rejilla", weatherCode = 2); shot(MainActivity::class.java, "12b_tiempo_nubes") {
+        MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(it)
+        MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(it)
+    } }
     @Test fun m_tiempo_lluvia() { prefs("grafitorojo/liso", align = 2, weatherCode = 63); shot(MainActivity::class.java, "12_tiempo_lluvia") }
 
-    private fun keyboardShot(name: String, wall: String, sym: Boolean) {
+    private fun keyboardShot(name: String, wall: String, sym: Boolean, page: Int = -1, popupOn: String? = null) {
         prefs(wall)
         val kv = KeyboardView(RuntimeEnvironment.getApplication())
         kv.symbols = sym
+        if (page >= 0) KeyboardView::class.java.getDeclaredMethod("setPage", Int::class.java).apply { isAccessible = true }.invoke(kv, page)
         kv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         kv.layout(0, 0, W, kv.measuredHeight)
+        if (popupOn != null) {
+            val rows = KeyboardView::class.java.getDeclaredField("rows").apply { isAccessible = true }.get(kv) as List<*>
+            val key = rows.flatMap { it as List<*> }.first { k -> k!!.javaClass.getDeclaredField("label").apply { isAccessible = true }.get(k) == popupOn }
+            KeyboardView::class.java.declaredMethods.first { it.name == "openPopup" }.apply { isAccessible = true }.invoke(kv, key)
+            KeyboardView::class.java.getDeclaredField("popupSel").apply { isAccessible = true }.setInt(kv, 1)
+        }
         val bmp = Bitmap.createBitmap(W, kv.measuredHeight, Bitmap.Config.ARGB_8888)
         kv.draw(Canvas(bmp))
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     @Test fun n_teclado() { keyboardShot("13_teclado", "negro/rejilla", false) }
     @Test fun o_teclado_sim() { keyboardShot("14_teclado_simbolos", "negro/rejilla", true) }
+    @Test fun p2_teclado_mas() { keyboardShot("15b_teclado_simbolos2", "negro/rejilla", false, page = 2) }
+    @Test fun p3_teclado_tildes() { keyboardShot("15c_teclado_tildes", "negro/rejilla", false, popupOn = "E") }
     @Test fun p_teclado_claro() { keyboardShot("15_teclado_claro", "blanco/rejilla", false) }
 
     /** Fotogramas de la animación de varios fondos y de los iconos del tiempo. */

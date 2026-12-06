@@ -137,7 +137,9 @@ class WeatherView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val w = (N * pitch + 2 * d).toInt()
+        // ancho = lo que ocupe más: el icono, la temperatura o el texto (p. ej. "NUBES Y CLAROS")
+        fun tw(t: String, dot: Float) = DotFont.normalize(t).length * (DotFont.W + 1) * dot
+        val w = (maxOf(N * pitch, tw("-88°", textDot), tw(sky?.label ?: "", labelDot), Sky.values().maxOf { tw(it.label, labelDot) }) + 4 * d).toInt()
         val h = (N * pitch + 8 * d + DotFont.H * textDot + 8 * d + DotFont.H * labelDot + 4 * d).toInt()
         setMeasuredDimension(resolveSize(w, wSpec), resolveSize(h, hSpec))
     }
@@ -145,7 +147,7 @@ class WeatherView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val s = sky ?: return
         val iconW = N * pitch
-        val x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW }
+        val x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW - 2 * d }
         val r = pitch * 0.36f
         for (row in 0 until N) for (col in 0 until N) {
             // coordenadas -1..1, y hacia abajo
@@ -166,7 +168,7 @@ class WeatherView(ctx: Context) : View(ctx) {
     private fun dots(c: Canvas, text: String, dot: Float, top: Float, color: Int) {
         val t = DotFont.normalize(text)
         val w = t.length * (DotFont.W + 1) * dot - dot
-        var x = when (align) { 0 -> 0f; 1 -> (width - w) / 2f; else -> width - w }
+        var x = when (align) { 0 -> 0f; 1 -> (width - w) / 2f; else -> width - w - 2 * d }
         paint.color = color
         for (ch in t) {
             val g = DotFont.glyph(ch)
