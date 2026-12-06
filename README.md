@@ -93,7 +93,8 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
 
 Toda la pantalla de inicio comparte una cuadrícula madre de 12 dp. Los puntos de cada
 elemento (texto, icono del tiempo, botón de buscar) caen siempre sobre sus líneas, aunque
-tengan otro tamaño. Cada LED del fondo funciona como una bombilla que solo puede lucir un
+tengan otro tamaño. Los tamaños van por mitades (½, ¼, ⅛ del paso): un punto pequeño que
+cae entre dos bombillas queda siempre justo en el centro. Cada LED del fondo funciona como una bombilla que solo puede lucir un
 color: si un elemento de encima pisa una bombilla, el fondo la apaga (también la figura
 animada) y se ve solo el color de la capa de arriba.
 

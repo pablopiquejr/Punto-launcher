@@ -62,8 +62,12 @@ object LedGrid {
     /** Tamaño de punto permitido más cercano a [dot] (o el mayor que no lo supere, si [floor]). */
     fun snap(dot: Float, floor: Boolean = false): Float {
         if (!active || dot <= 0f) return dot
-        val n = if (floor) kotlin.math.ceil(pitch / dot - 1e-3f).toInt() else Math.round(pitch / dot)
-        return pitch / n.coerceIn(1, 16)
+        // solo mitades, cuartos, octavos…: así cada punto pequeño que cae entre dos bombillas
+        // queda justo en el centro (y los de nivel inferior, centrados entre dos del nivel de arriba)
+        val ratio = pitch / dot
+        val e = if (floor) kotlin.math.ceil(kotlin.math.log2(ratio) - 1e-3f) else Math.round(kotlin.math.log2(ratio)).toFloat()
+        val n = 1 shl e.toInt().coerceIn(0, 4)
+        return pitch / n
     }
 
     /** Desplazamiento a sumar a una coordenada de ventana [v] para que caiga en la rejilla de paso [step]. */
