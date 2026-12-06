@@ -212,6 +212,8 @@ class WallpaperDrawable(
     private var still: Bitmap? = null
     /** Segundos desde el inicio de la animación. */
     var time = 0f
+    /** Bombillas ocupadas por capas de encima (id de [LedGrid.id]): aquí se quedan apagadas. */
+    var taken: () -> Set<Long> = { emptySet() }
 
     private val baseAlpha get() = if (w.palette.isLight) 0.10f else 0.13f
     /** Color exacto de un LED apagado del fondo (para que otros elementos lo imiten). */
@@ -242,6 +244,25 @@ class WallpaperDrawable(
                 still = render(b.width(), b.height(), 0f)
             }
             canvas.drawBitmap(still!!, ox, oy, null)
+        }
+        freeTaken(canvas, b.width(), b.height(), ox, oy)
+    }
+
+    /** Cada bombilla solo luce un color: las que pisa una capa de encima se apagan aquí del todo. */
+    private fun freeTaken(c: Canvas, width: Int, height: Int, ox: Float, oy: Float) {
+        if (!w.pattern.baseGrid) return
+        val set = taken()
+        if (set.isEmpty()) return
+        val cols = (width / pitch).toInt() + 1
+        val rows = (height / pitch).toInt() + 1
+        val offX = (width - (cols - 1) * pitch) / 2f
+        val offY = (height - (rows - 1) * pitch) / 2f
+        paint.color = w.palette.bg
+        val rad = pitch * 0.36f + 1f
+        for (id in set) {
+            val r = (id shr 32).toInt(); val cc = id.toInt()
+            if (r !in 0 until rows || cc !in 0 until cols) continue
+            c.drawCircle(ox + offX + cc * pitch, oy + offY + r * pitch, rad, paint)
         }
     }
 

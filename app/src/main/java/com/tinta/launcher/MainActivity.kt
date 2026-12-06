@@ -158,6 +158,12 @@ class MainActivity : Activity() {
         wallDrawable = WallpaperDrawable(wall, dp(GRID_DP), animated = cfg.animate)
         root = FrameLayout(this).apply { background = wallDrawable }
         LedGrid.pitch = dp(GRID_DP)
+        // bombillas: una capa de encima que pisa un LED del fondo se queda con él
+        LedGrid.reset()
+        LedGrid.bulbR = dp(GRID_DP) * 0.36f
+        wallDrawable.taken = { LedGrid.taken }
+        val r0 = root
+        LedGrid.onMaskChanged = { r0.postInvalidateOnAnimation() }
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             // mismo origen que usa el fondo: el sobrante repartido a ambos lados
             val p = LedGrid.pitch

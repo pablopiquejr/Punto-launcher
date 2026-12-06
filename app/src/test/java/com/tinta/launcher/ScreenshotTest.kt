@@ -52,7 +52,7 @@ class ScreenshotTest {
         v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, W, H)
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-        v.draw(Canvas(bmp))
+        v.draw(Canvas(bmp)); v.draw(Canvas(bmp)) // 2ª pasada: el fondo ya sabe qué bombillas ocupa cada capa
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 

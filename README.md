@@ -89,6 +89,14 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
   Usa un servicio con una notificación mínima («Hoy X de 60 min»).
 - Límites honestos: quien desinstale Punto o le quite los permisos en Ajustes del sistema se salta el bloqueo.
 
+## Cuadrícula de bombillas
+
+Toda la pantalla de inicio comparte una cuadrícula madre de 12 dp. Los puntos de cada
+elemento (texto, icono del tiempo, botón de buscar) caen siempre sobre sus líneas, aunque
+tengan otro tamaño. Cada LED del fondo funciona como una bombilla que solo puede lucir un
+color: si un elemento de encima pisa una bombilla, el fondo la apaga (también la figura
+animada) y se ve solo el color de la capa de arriba.
+
 ## Capturas
 | Inicio | Buscador | Mate en 2 | Bloqueo |
 |---|---|---|---|

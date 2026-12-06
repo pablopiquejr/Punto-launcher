@@ -26,6 +26,39 @@ object LedGrid {
     var oy = 0f
     val active get() = pitch > 0f
 
+    // ---- Bombillas: cada LED del fondo solo luce un color, y manda la capa de encima ----
+    /** Radio de una bombilla del fondo (px). Un punto de delante que la toque la "ocupa". */
+    var bulbR = 0f
+    /** Se llama cuando cambia qué bombillas ocupan los elementos de delante (para redibujar el fondo). */
+    var onMaskChanged: (() -> Unit)? = null
+    private val masks = HashMap<Any, Set<Long>>()
+    /** Bombillas del fondo ocupadas por algún elemento de delante: el fondo no las pinta. */
+    @Volatile var taken: Set<Long> = emptySet()
+        private set
+
+    fun id(col: Int, row: Int): Long = (row.toLong() shl 32) or (col.toLong() and 0xffffffffL)
+
+    /** Si un punto de delante (centro en ventana [wx],[wy], radio [r]) toca una bombilla, la apunta en [out].
+     *  Solo cuenta si el punto se ve de verdad (dentro de [vis]; p. ej. no recortado por un scroll). */
+    fun claim(wx: Float, wy: Float, r: Float, out: MutableSet<Long>, vis: android.graphics.Rect? = null) {
+        if (!active || bulbR <= 0f) return
+        if (vis != null && !vis.contains(wx.toInt(), wy.toInt())) return
+        val col = Math.round((wx - ox) / pitch); val row = Math.round((wy - oy) / pitch)
+        val dx = wx - (ox + col * pitch); val dy = wy - (oy + row * pitch)
+        val reach = bulbR + r
+        if (dx * dx + dy * dy < reach * reach) out += id(col, row)
+    }
+
+    fun setMask(owner: Any, s: Set<Long>) {
+        val old = masks[owner] ?: emptySet()
+        if (old == s) return
+        if (s.isEmpty()) masks.remove(owner) else masks[owner] = s
+        taken = masks.values.flatten().toHashSet()
+        onMaskChanged?.invoke()
+    }
+
+    fun reset() { masks.clear(); taken = emptySet() }
+
     /** Tamaño de punto permitido más cercano a [dot] (o el mayor que no lo supere, si [floor]). */
     fun snap(dot: Float, floor: Boolean = false): Float {
         if (!active || dot <= 0f) return dot
@@ -47,6 +80,14 @@ class DotTextView(ctx: Context) : View(ctx) {
     var grid = false
         set(v) { field = v; requestLayout(); invalidate() }
     private val loc = IntArray(2)
+    private val claimed = HashSet<Long>()
+    private val vis = android.graphics.Rect()
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.setMask(this, emptySet()) }
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) LedGrid.setMask(this, emptySet())
+    }
 
     var text: String = ""
         set(v) { field = v; requestLayout(); invalidate() }
@@ -116,6 +157,8 @@ class DotTextView(ctx: Context) : View(ctx) {
         val r = dot * 0.4f
         val chars = s.length + reserve
         var x0 = startX(chars * charW - (dot))
+        val claiming = grid && LedGrid.active && getGlobalVisibleRect(vis)
+        claimed.clear()
         if (grid && LedGrid.active) {
             // centros de los puntos sobre la rejilla común
             getLocationInWindow(loc)
@@ -133,13 +176,17 @@ class DotTextView(ctx: Context) : View(ctx) {
                 val lit = g[row * DotFont.W + col]
                 if (lit) paint.color = on else paint.color = ghost ?: continue
                 c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
+                if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
             }
             x0 += charW
         }
         if (cursorOn) {
             paint.color = accent
-            for (row in 0 until DotFont.H) for (col in 0 until DotFont.W)
+            for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) {
                 c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
+                if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
+            }
         }
+        LedGrid.setMask(this, if (claiming) HashSet(claimed) else emptySet())
     }
 }

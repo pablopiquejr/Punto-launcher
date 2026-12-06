@@ -140,6 +140,20 @@ class WeatherView(ctx: Context) : View(ctx) {
     private fun gx(x: Float, step: Float) = if (LedGrid.active) { getLocationInWindow(loc); LedGrid.shift(loc[0] + x, LedGrid.ox, step) } else 0f
     private fun gy(y: Float, step: Float) = if (LedGrid.active) { getLocationInWindow(loc); LedGrid.shift(loc[1] + y, LedGrid.oy, step) } else 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val claimed = HashSet<Long>()
+    private val wloc = IntArray(2)
+    private val vis = android.graphics.Rect()
+    private var shown = false
+    /** Bombilla del fondo que pisa un punto encendido: el fondo la deja libre para este color. */
+    private fun claim(cx: Float, cy: Float, r: Float) {
+        if (shown && LedGrid.active) LedGrid.claim(wloc[0] + cx, wloc[1] + cy, r, claimed, vis)
+    }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.setMask(this, emptySet()) }
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) LedGrid.setMask(this, emptySet())
+    }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         // ancho = lo que ocupe más: el icono, la temperatura o el texto (p. ej. "NUBES Y CLAROS")
@@ -150,7 +164,8 @@ class WeatherView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
-        val s = sky ?: return
+        val s = sky ?: run { LedGrid.setMask(this, emptySet()); return }
+        claimed.clear(); getLocationInWindow(wloc); shown = getGlobalVisibleRect(vis)
         val iconW = N * pitch
         var x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW - 2 * d }
         x0 += gx(x0 + pitch / 2, pitch)
@@ -167,10 +182,12 @@ class WeatherView(ctx: Context) : View(ctx) {
             paint.color = if (hot) accent else fg
             paint.alpha = (90 + 165 * i).toInt().coerceAtMost(255)
             c.drawCircle(cx, cy, r * (0.6f + 0.4f * i), paint)
+            claim(cx, cy, r * (0.6f + 0.4f * i))
         }
         val top = N * pitch + 8 * d
         dots(c, "${temp}°", textDot, top, fg)
         dots(c, s.label, labelDot, top + DotFont.H * textDot + 8 * d, dim)
+        LedGrid.setMask(this, HashSet(claimed))
     }
 
     private fun dots(c: Canvas, text: String, dot: Float, top: Float, color: Int) {
@@ -182,8 +199,10 @@ class WeatherView(ctx: Context) : View(ctx) {
         paint.color = color
         for (ch in t) {
             val g = DotFont.glyph(ch)
-            for (rr in 0 until DotFont.H) for (cc in 0 until DotFont.W) if (g[rr * DotFont.W + cc])
+            for (rr in 0 until DotFont.H) for (cc in 0 until DotFont.W) if (g[rr * DotFont.W + cc]) {
                 c.drawCircle(x + cc * dot + dot / 2, top + rr * dot + dot / 2, dot * 0.4f, paint)
+                claim(x + cc * dot + dot / 2, top + rr * dot + dot / 2, dot * 0.4f)
+            }
             x += (DotFont.W + 1) * dot
         }
     }
