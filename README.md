@@ -100,6 +100,11 @@ cae entre dos bombillas queda siempre justo en el centro. Cada LED del fondo fun
 color: si un elemento de encima pisa una bombilla, el fondo la apaga (también la figura
 animada) y se ve solo el color de la capa de arriba.
 
+### Tiempo restante en el Glyph (Nothing)
+Toca la notificación del bloqueo ("Hoy X de Y min · quedan Z") y pasa a ser un *Live Update* de Android 16
+con barra de progreso: se va llenando según gastas tu tiempo de hoy, y Nothing OS 4 la muestra en el Glyph
+(Glyph Progress), como hace con Google Maps. Vuelve a tocarla para quitarla.
+
 ## Capturas
 | Inicio | Buscador | Mate en 2 | Bloqueo |
 |---|---|---|---|

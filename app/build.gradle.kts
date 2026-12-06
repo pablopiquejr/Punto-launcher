@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.tinta.launcher"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.tinta.launcher"
         minSdk = 26
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 18
-        versionName = System.getenv("VERSION_NAME") ?: "7.11"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 19
+        versionName = System.getenv("VERSION_NAME") ?: "7.12"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "pablopiquejr/Punto-launcher"}\"")
     }

@@ -47,6 +47,10 @@ class Blocker(ctx: Context) {
     var problemKind: Int
         get() = p.getInt("kind", 2) // de serie: ajedrez, mate en 2
         set(v) = p.edit().putInt("kind", v).apply()
+    /** Tiempo restante en el Glyph (Live Update con barra de progreso). Se activa tocando la notificación. */
+    var glyph: Boolean
+        get() = p.getBoolean("glyph", false)
+        set(v) = p.edit().putBoolean("glyph", v).apply()
     /** Paquetes liberados para siempre (p. ej. Maps, música). */
     var exempt: Set<String>
         get() = p.getStringSet("exempt", emptySet())!!.toSet()
@@ -177,6 +181,12 @@ class BlockerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!b.enabled) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_GLYPH) {
+            // tocar la notificación enciende/apaga la barra de tiempo en el Glyph
+            b.glyph = !b.glyph
+            lastNotified = -1
+            updateNotification()
+        }
         return START_STICKY
     }
 
@@ -255,14 +265,50 @@ class BlockerService : Service() {
     }
 
     private fun notification(): Notification {
-        val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        // tocar la notificación = encender/apagar el tiempo restante en el Glyph
+        val pi = PendingIntent.getService(this, 0, Intent(this, BlockerService::class.java).setAction(ACTION_GLYPH),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val used = b.usedMin.coerceAtMost(b.limitMin)
+        val left = (b.limitMin - b.usedMin).coerceAtLeast(0)
+        if (b.glyph) {
+            ensureLiveChannel()
+            @Suppress("DEPRECATION")
+            val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH_LIVE) else Notification.Builder(this)
+            nb.setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(if (left > 0) "Quedan $left min de uso" else "Tiempo de hoy agotado")
+                .setContentText("Hoy $used de ${b.limitMin} min · toca para quitarlo del Glyph")
+                .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).setShowWhen(false)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+            if (Build.VERSION.SDK_INT >= 36) {
+                // Live Update de Android 16: Nothing OS lo muestra como Glyph Progress (la barra se llena con el uso)
+                nb.setStyle(Notification.ProgressStyle()
+                    .setStyledByProgress(true)
+                    .setProgressSegments(listOf(Notification.ProgressStyle.Segment(b.limitMin.coerceAtLeast(1))))
+                    .setProgress(used))
+                nb.setShortCriticalText(if (left > 0) "$left min" else "0 min")
+                nb.extras.putBoolean("android.requestPromotedOngoing", true)
+            } else {
+                nb.setProgress(b.limitMin.coerceAtLeast(1), used, false)
+            }
+            return nb.build()
+        }
         @Suppress("DEPRECATION")
         val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
         return nb.setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Hoy ${b.usedMin} de ${b.limitMin} min")
-            .setContentText("Pausa cada ${b.intervalMin} min")
+            .setContentTitle("Hoy ${b.usedMin} de ${b.limitMin} min · quedan $left")
+            .setContentText("Toca para ver el tiempo restante en el Glyph")
             .setOngoing(true).setContentIntent(pi).setShowWhen(false)
             .build()
+    }
+
+    /** Canal propio: el de siempre es de importancia mínima, y Android no promociona esos a Live Update. */
+    private fun ensureLiveChannel() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CH_LIVE) != null) return
+        nm.createNotificationChannel(NotificationChannel(CH_LIVE, "Tiempo restante (Glyph)", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null); enableVibration(false); setShowBadge(false)
+        })
     }
 
     private fun updateNotification() {
@@ -271,7 +317,11 @@ class BlockerService : Service() {
         try { getSystemService(NotificationManager::class.java).notify(1, notification()) } catch (_: Exception) { }
     }
 
-    companion object { const val CH = "bloqueo" }
+    companion object {
+        const val CH = "bloqueo"
+        const val CH_LIVE = "tiempo_glyph"
+        const val ACTION_GLYPH = "com.tinta.launcher.GLYPH"
+    }
 }
 
 /** Vuelve a arrancar el bloqueador al encender el móvil o al actualizar Punto. */
