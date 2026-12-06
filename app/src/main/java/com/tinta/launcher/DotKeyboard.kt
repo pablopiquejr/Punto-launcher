@@ -276,6 +276,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
             val text = when (k.type) {
                 ENTER -> enterLabel
                 SPACE -> ""
+                // las letras se ven en minúscula y pasan a mayúscula con ⇧, como en Gboard
+                CHAR -> if (k.label.length == 1 && k.label[0].isLetter()) caseOf(k.label) else k.label
                 else -> k.label
             }
             val dot = when {
@@ -306,15 +308,22 @@ class KeyboardView(ctx: Context) : View(ctx) {
         if (text.isEmpty()) return
         // una letra con tilde (é, ü, ô…): la base y la marca encima, en puntos
         val nfd = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
-        if (text.length == 1 && nfd.length == 2 && MARKS.containsKey(nfd[1]) && DotFont.canRender(nfd.substring(0, 1))) {
-            val top = cy - DotFont.H * dot / 2f + dot
+        if (text.length == 1 && nfd.length == 2 && MARKS.containsKey(nfd[1]) && DotFont.canRenderExact(nfd.substring(0, 1))) {
+            val lowerCase = nfd[0].isLowerCase()
+            // en minúscula la marca cabe dentro del glifo (filas 0-1); en mayúscula va por encima
+            val shift = if (lowerCase) 0f else dot
+            val top = cy - DotFont.H * dot / 2f + shift + (if (lowerCase) 2 * dot else 0f)
             val left = cx - (DotFont.W * dot) / 2f
-            drawDots(c, nfd.substring(0, 1), cx, cy + dot, dot, color)
+            drawDots(c, nfd.substring(0, 1), cx, cy + shift, dot, color)
             paint.color = color
             for ((col, row) in MARKS[nfd[1]]!!) c.drawCircle(left + col * dot + dot / 2, top + row * dot + dot / 2, dot * 0.42f, paint)
             return
         }
-        val t = if (DotFont.canRender(text)) DotFont.normalize(text) else text
+        val t = when {
+            DotFont.canRenderExact(text) -> text // respeta minúsculas
+            DotFont.canRender(text) -> DotFont.normalize(text)
+            else -> text
+        }
         if (!DotFont.canRender(t)) {
             paint.color = color; paint.textSize = dot * 8f; paint.textAlign = Paint.Align.CENTER
             c.drawText(text, cx, cy + dot * 3f, paint); return

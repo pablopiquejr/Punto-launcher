@@ -14,7 +14,39 @@ import android.view.View
  * Si el texto no cabe se recorta con "..", y si tiene caracteres que la matriz no conoce
  * (otros alfabetos, emoji) se dibuja con una fuente monoespaciada normal.
  */
+/**
+ * Cuadrícula de LEDs común a toda la pantalla de inicio: el fondo pone un punto cada [pitch] px
+ * empezando en ([ox], [oy]) (coordenadas de ventana). Los textos usan como punto una división exacta
+ * de [pitch] (pitch/1, /2, /3…) y se colocan sobre esa misma rejilla, así que sus puntos caen
+ * justo encima de los del fondo o en divisiones exactas entre ellos: nada queda descuadrado.
+ */
+object LedGrid {
+    var pitch = 0f
+    var ox = 0f
+    var oy = 0f
+    val active get() = pitch > 0f
+
+    /** Tamaño de punto permitido más cercano a [dot] (o el mayor que no lo supere, si [floor]). */
+    fun snap(dot: Float, floor: Boolean = false): Float {
+        if (!active || dot <= 0f) return dot
+        val n = if (floor) kotlin.math.ceil(pitch / dot - 1e-3f).toInt() else Math.round(pitch / dot)
+        return pitch / n.coerceIn(1, 16)
+    }
+
+    /** Desplazamiento a sumar a una coordenada de ventana [v] para que caiga en la rejilla de paso [step]. */
+    fun shift(v: Float, origin: Float, step: Float): Float {
+        var d = (origin - v) % step
+        if (d > step / 2) d -= step
+        if (d < -step / 2) d += step
+        return d
+    }
+}
+
 class DotTextView(ctx: Context) : View(ctx) {
+    /** Encajar en la cuadrícula de LEDs del fondo ([LedGrid]). */
+    var grid = false
+        set(v) { field = v; requestLayout(); invalidate() }
+    private val loc = IntArray(2)
 
     var text: String = ""
         set(v) { field = v; requestLayout(); invalidate() }
@@ -54,7 +86,8 @@ class DotTextView(ctx: Context) : View(ctx) {
         if (fitWidth && n > 0 && MeasureSpec.getMode(wSpec) != MeasureSpec.UNSPECIFIED) {
             val avail = MeasureSpec.getSize(wSpec) - paddingLeft - paddingRight
             dotDrawn = minOf(dot, avail / ((DotFont.W + 1) * n - 1f))
-        } else dotDrawn = dot
+            if (grid) dotDrawn = LedGrid.snap(dotDrawn, floor = true)
+        } else dotDrawn = if (grid) LedGrid.snap(dot) else dot
         val dot = dotDrawn
         val wantW = (n * charW + paddingLeft + paddingRight).toInt()
         val wantH = (DotFont.H * dot + paddingTop + paddingBottom).toInt()
@@ -64,7 +97,7 @@ class DotTextView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val dot = dotDrawn
         val avail = width - paddingLeft - paddingRight
-        val top = paddingTop + (height - paddingTop - paddingBottom - DotFont.H * dot) / 2f
+        var top = paddingTop + (height - paddingTop - paddingBottom - DotFont.H * dot) / 2f
 
         if (!DotFont.canRender(text)) {
             fallback.color = color
@@ -83,6 +116,16 @@ class DotTextView(ctx: Context) : View(ctx) {
         val r = dot * 0.4f
         val chars = s.length + reserve
         var x0 = startX(chars * charW - (dot))
+        if (grid && LedGrid.active) {
+            // centros de los puntos sobre la rejilla común
+            getLocationInWindow(loc)
+            var sx = LedGrid.shift(loc[0] + x0 + dot / 2, LedGrid.ox, dot)
+            // que el ajuste no saque el texto de su caja
+            if (sx > 0 && x0 + chars * charW - dot + sx > width - paddingRight + 0.5f) sx -= dot
+            if (sx < 0 && x0 + sx < paddingLeft - 0.5f) sx += dot
+            x0 += sx
+            top += LedGrid.shift(loc[1] + top + dot / 2, LedGrid.oy, dot)
+        }
         s.forEachIndexed { i, ch ->
             val g = DotFont.glyph(ch)
             val on = if (i in accentChars) accent else color

@@ -140,6 +140,7 @@ class MainActivity : Activity() {
     // ---------- Interfaz ----------
     private fun dots(size: Float, color: Int = pal.fg) = DotTextView(this).apply {
         dot = dp(size); this.color = color; accent = pal.accent; align = cfg.align
+        grid = true // todo en inicio comparte la cuadrícula de LEDs del fondo
     }
 
     private fun px(v: Float) = dp(v).toInt()
@@ -153,6 +154,15 @@ class MainActivity : Activity() {
 
         wallDrawable = WallpaperDrawable(wall, dp(11f), animated = cfg.animate)
         root = FrameLayout(this).apply { background = wallDrawable }
+        LedGrid.pitch = dp(11f)
+        root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            // mismo origen que usa el fondo: el sobrante repartido a ambos lados
+            val p = LedGrid.pitch
+            val loc = IntArray(2); v.getLocationInWindow(loc)
+            val ox = loc[0] + (v.width - kotlin.math.floor(v.width / p) * p) / 2f
+            val oy = loc[1] + (v.height - kotlin.math.floor(v.height / p) * p) / 2f
+            if (ox != LedGrid.ox || oy != LedGrid.oy) { LedGrid.ox = ox; LedGrid.oy = oy; invalidateAll(v) }
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(28f), px(36f), px(28f), px(8f))
@@ -261,6 +271,7 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(list, FrameLayout.LayoutParams(-1, -2))
+            setOnScrollChangeListener { _, _, _, _, _ -> invalidateAll(list) }
         }
         val middle = FrameLayout(this)
         middle.addView(scroll, FrameLayout.LayoutParams(-1, -1))
@@ -565,6 +576,12 @@ class MainActivity : Activity() {
     }
 
     // ---------- Utilidades ----------
+    /** Volver a dibujar todo (al moverse la lista hay que recolocar los puntos en la rejilla). */
+    private fun invalidateAll(v: View) {
+        v.invalidate()
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) invalidateAll(v.getChildAt(i))
+    }
+
     private fun openKeyboard() {
         input.requestFocus()
         input.setSelection(input.text.length)

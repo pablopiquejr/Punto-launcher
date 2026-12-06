@@ -131,9 +131,14 @@ class WeatherView(ctx: Context) : View(ctx) {
 
     private val N = 19
     private val d = ctx.resources.displayMetrics.density
-    private val pitch = 6.5f * d
-    private val textDot = 2.6f * d
-    private val labelDot = 1.6f * d
+    // tamaños encajados en la cuadrícula de LEDs del fondo (divisiones exactas de su paso)
+    private val pitch = LedGrid.snap(6.5f * d)
+    private val textDot = LedGrid.snap(2.6f * d)
+    private val labelDot = LedGrid.snap(1.6f * d)
+    private val loc = IntArray(2)
+    /** Desplazamiento para que los puntos de paso [step] caigan en la rejilla común. */
+    private fun gx(x: Float, step: Float) = if (LedGrid.active) { getLocationInWindow(loc); LedGrid.shift(loc[0] + x, LedGrid.ox, step) } else 0f
+    private fun gy(y: Float, step: Float) = if (LedGrid.active) { getLocationInWindow(loc); LedGrid.shift(loc[1] + y, LedGrid.oy, step) } else 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
@@ -147,14 +152,16 @@ class WeatherView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val s = sky ?: return
         val iconW = N * pitch
-        val x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW - 2 * d }
+        var x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW - 2 * d }
+        x0 += gx(x0 + pitch / 2, pitch)
+        val y0 = gy(pitch / 2, pitch)
         val r = pitch * 0.36f
         for (row in 0 until N) for (col in 0 until N) {
             // coordenadas -1..1, y hacia abajo
             val x = (col + 0.5f) / N * 2f - 1f
             val y = (row + 0.5f) / N * 2f - 1f
             val (i, hot) = shade(s, x, y, col, row, time)
-            val cx = x0 + col * pitch + pitch / 2; val cy = row * pitch + pitch / 2
+            val cx = x0 + col * pitch + pitch / 2; val cy = y0 + row * pitch + pitch / 2
             if (i <= 0.02f) { paint.color = ghost; c.drawCircle(cx, cy, r * 0.6f, paint); continue }
             paint.color = if (hot) accent else fg
             paint.alpha = (90 + 165 * i).toInt().coerceAtMost(255)
@@ -169,6 +176,8 @@ class WeatherView(ctx: Context) : View(ctx) {
         val t = DotFont.normalize(text)
         val w = t.length * (DotFont.W + 1) * dot - dot
         var x = when (align) { 0 -> 0f; 1 -> (width - w) / 2f; else -> width - w - 2 * d }
+        x += gx(x + dot / 2, dot)
+        val top = top + gy(top + dot / 2, dot)
         paint.color = color
         for (ch in t) {
             val g = DotFont.glyph(ch)
