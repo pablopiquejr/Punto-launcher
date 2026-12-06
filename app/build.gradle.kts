@@ -11,10 +11,10 @@ android {
         minSdk = 26
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 17
-        versionName = System.getenv("VERSION_NAME") ?: "7.10"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 18
+        versionName = System.getenv("VERSION_NAME") ?: "7.11"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
-        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: ""}\"")
+        buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "pablopiquejr/Punto-launcher"}\"")
     }
     buildFeatures { buildConfig = true }
     // Siempre la misma clave: si cambiara, Android no dejaría actualizar sin desinstalar.

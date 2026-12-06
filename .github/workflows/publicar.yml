@@ -1,10 +1,9 @@
-# Cada vez que subes cambios a main: compila Punto, lo firma con TU clave y publica el APK
-# como "release". La app del móvil la detecta y se actualiza sola.
+# Compilación manual (Actions › Publicar APK › Run workflow): compila Punto, lo firma con TU clave
+# (secreto PUNTO_KEYSTORE_B64) y lo publica como "release".
+# La app se actualiza desde descargar/punto.apk + descargar/version.txt de la rama main.
 name: Publicar APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

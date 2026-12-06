@@ -11,19 +11,22 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Actualización desde GitHub: lee la última "release" del repositorio, y si trae un número de versión
- * mayor que el instalado, descarga el APK y lo instala.
+ * Actualización desde GitHub: lee descargar/version.txt de la rama main del repositorio (número de
+ * versión y nombre). Si es mayor que el instalado, avisa (aviso en inicio + notificación) y, al tocar,
+ * descarga descargar/punto.apk y lo instala.
  * La primera vez Android pide confirmarlo; a partir de ahí (Android 12 o superior) se instala solo,
  * porque Punto pasa a ser quien instaló Punto.
  */
 object Updater {
-    private const val CHECK_EVERY = 3 * 60 * 60 * 1000L // cada 3 horas como mucho
+    private const val CHECK_EVERY = 60 * 60 * 1000L // cada hora como mucho
+    private const val CH = "actualizaciones"
+    /** Lo llama Updater (en el hilo principal) cuando cambia si hay versión nueva. */
+    @Volatile var onAvailable: (() -> Unit)? = null
     @Volatile private var busy = false
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("tinta_update", Context.MODE_PRIVATE)
@@ -44,6 +47,19 @@ object Updater {
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
     } catch (_: Exception) { 0L }
 
+    /** Versión nueva encontrada en GitHub (0 si no hay) y su nombre. */
+    fun available(ctx: Context): Long = prefs(ctx).getLong("avail", 0L).takeIf { it > currentCode(ctx) } ?: 0L
+    fun availableName(ctx: Context): String = prefs(ctx).getString("availName", "") ?: ""
+
+    private fun base(repo: String) = "https://raw.githubusercontent.com/$repo/main/descargar/"
+
+    /** (número, nombre) de la versión publicada en el repositorio. */
+    private fun latest(repo: String): Pair<Long, String> {
+        val lines = get(base(repo) + "version.txt?t=${System.currentTimeMillis() / 60000}").lines().map { it.trim() }
+        val code = lines.firstOrNull()?.toLongOrNull() ?: throw RuntimeException("version.txt sin número")
+        return code to (lines.getOrNull(1) ?: code.toString())
+    }
+
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 
     fun openInstallPermission(ctx: Context) {
@@ -53,13 +69,51 @@ object Updater {
         } catch (_: Exception) { }
     }
 
-    /** Al volver a inicio: si toca, comprobar en segundo plano sin molestar. */
+    /** Al volver a inicio: como mucho cada hora, mira en segundo plano si hay versión nueva y avisa. */
     fun maybeAutoCheck(ctx: Context) {
         val app = ctx.applicationContext
-        if (!auto(app) || repo(app).isEmpty() || !canInstall(app)) return
+        val repo = repo(app)
+        if (repo.isEmpty() || busy) return
         val last = prefs(app).getLong("lastCheck", 0L)
         if (System.currentTimeMillis() - last < CHECK_EVERY) return
-        check(app, manual = false)
+        prefs(app).edit().putLong("lastCheck", System.currentTimeMillis()).apply()
+        Thread {
+            try {
+                val (code, name) = latest(repo)
+                found(app, code, name)
+                // "Actualizar solo": si ya hay permiso, se instala sin preguntar
+                if (code > currentCode(app) && auto(app) && canInstall(app)) check(app, manual = false)
+            } catch (_: Exception) { }
+        }.start()
+    }
+
+    /** Guarda la versión encontrada; si es nueva, notificación (una vez por versión) y aviso en inicio. */
+    private fun found(app: Context, code: Long, name: String) {
+        val p = prefs(app)
+        p.edit().putLong("avail", code).putString("availName", name).apply()
+        if (code > currentCode(app)) {
+            setStatus(app, "NUEVA VERSION $name · TOCA")
+            if (p.getLong("notified", 0L) != code) { p.edit().putLong("notified", code).apply(); notify(app, name) }
+        }
+        Handler(Looper.getMainLooper()).post { onAvailable?.invoke() }
+    }
+
+    private fun notify(app: Context, name: String) {
+        try {
+            val nm = app.getSystemService(android.app.NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
+                nm.createNotificationChannel(android.app.NotificationChannel(CH, "Actualizaciones",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(app, 7, Intent(app, MainActivity::class.java)
+                .putExtra("update", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(app, CH)
+                else @Suppress("DEPRECATION") android.app.Notification.Builder(app)
+            nm.notify(2, b.setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle("Nueva versión de Punto: $name")
+                .setContentText("Toca para actualizar")
+                .setContentIntent(open).setAutoCancel(true).build())
+        } catch (_: Exception) { }
     }
 
     /** Comprueba y, si hay versión nueva, la descarga e instala. [manual] = avisar de todo con mensajes. */
@@ -80,31 +134,24 @@ object Updater {
         if (manual) say("Buscando en GitHub…")
         Thread {
             try {
-                val rel = JSONObject(get("https://api.github.com/repos/$repo/releases/latest"))
-                val tag = rel.optString("tag_name")
-                val code = Regex("(\\d+)$").find(tag)?.value?.toLongOrNull() ?: 0L
-                val assets = rel.optJSONArray("assets")
-                var url: String? = null
-                if (assets != null) for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.optString("name").endsWith(".apk")) { url = a.optString("browser_download_url"); break }
-                }
+                val (code, name) = latest(repo)
+                found(app, code, name)
+                val url = base(repo) + "punto.apk?v=$code"
                 val mine = currentCode(app)
                 when {
-                    url == null -> { setStatus(app, "SIN APK EN GITHUB"); say("La última versión de GitHub no trae APK") }
-                    code <= mine -> { setStatus(app, "AL DIA · VERSION $mine"); say("Ya tienes la última versión") }
+                    code <= mine -> { setStatus(app, "AL DIA · VERSION ${BuildConfig.VERSION_NAME}"); say("Ya tienes la última versión") }
                     else -> {
-                        setStatus(app, "DESCARGANDO VERSION $code")
-                        say("Descargando la versión $code…")
+                        setStatus(app, "DESCARGANDO VERSION $name")
+                        say("Descargando la versión $name…")
                         val apk = File(app.cacheDir, "punto-update.apk")
                         download(url, apk)
-                        setStatus(app, "INSTALANDO VERSION $code")
+                        setStatus(app, "INSTALANDO VERSION $name")
                         install(app, apk)
                     }
                 }
             } catch (e: Exception) {
                 val msg = when {
-                    e.message?.contains("404") == true -> "No encuentro versiones en $repo (¿es público y tiene releases?)"
+                    e.message?.contains("404") == true -> "No encuentro descargar/version.txt en $repo (¿es público?)"
                     else -> "No pude actualizar: ${e.message ?: e.javaClass.simpleName}"
                 }
                 setStatus(app, "ERROR · ${msg.take(40).uppercase()}")
@@ -120,7 +167,6 @@ object Updater {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 30_000
         c.instanceFollowRedirects = true
-        c.setRequestProperty("Accept", "application/vnd.github+json")
         c.setRequestProperty("User-Agent", "Punto-launcher")
         if (c.responseCode !in 200..299) throw RuntimeException("HTTP ${c.responseCode}")
         return c

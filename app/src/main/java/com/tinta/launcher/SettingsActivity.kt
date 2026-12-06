@@ -127,12 +127,13 @@ class SettingsActivity : Activity() {
         section("ACTUALIZACIONES")
         val repo = Updater.repo(this)
         row("DESDE GITHUB", if (repo.isEmpty()) "SIN CONFIGURAR · TOCA" else repo, accent = repo.isEmpty()) { askRepo() }
-        row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · CADA 3 H COMO MUCHO" else "NO") {
+        row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · SIN PREGUNTAR" else "NO") {
             Updater.setAuto(this, !Updater.auto(this)); build()
         }
         if (repo.isNotEmpty() && !Updater.canInstall(this))
             row("PERMISO PARA INSTALAR", "NO · ACTIVAR", accent = true) { Updater.openInstallPermission(this) }
-        row("BUSCAR ACTUALIZACION", Updater.status(this).ifEmpty { "VERSION ${Updater.currentCode(this)} · TOCA" }) {
+        row("BUSCAR ACTUALIZACION", if (Updater.available(this) > 0) "NUEVA VERSION ${Updater.availableName(this)} · TOCA"
+            else Updater.status(this).takeIf { it.isNotEmpty() && !it.startsWith("NUEVA") } ?: "VERSION ${BuildConfig.VERSION_NAME} · TOCA") {
             Updater.check(this, manual = true) { if (!isFinishing) build() }
         }
 

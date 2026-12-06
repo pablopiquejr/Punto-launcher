@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var info: DotTextView
     private lateinit var hint: DotTextView
     private lateinit var kbHint: DotTextView
+    private lateinit var updBanner: DotTextView
     private lateinit var listLabel: DotTextView
     private lateinit var list: LinearLayout
     private lateinit var scroll: android.widget.ScrollView
@@ -91,6 +92,15 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package")
         })
+        if (intent?.getBooleanExtra("update", false) == true) Updater.check(this, manual = true) { showUpdate() }
+    }
+
+    /** Aviso en inicio cuando GitHub tiene una versión más nueva que la instalada. */
+    private fun showUpdate() {
+        if (!::updBanner.isInitialized) return
+        val name = Updater.availableName(this)
+        updBanner.visibility = if (Updater.available(this) > 0) View.VISIBLE else View.GONE
+        updBanner.text = "NUEVA VERSION $name >"
     }
 
     override fun onDestroy() {
@@ -103,6 +113,8 @@ class MainActivity : Activity() {
         if (builtRev != cfg.rev) { recreate(); return } // cambió algún ajuste
         Blocker.sync(this)
         if (Blocker(this).enabled) PuzzlePool.refill(this)
+        Updater.onAvailable = { showUpdate() }
+        showUpdate()
         Updater.maybeAutoCheck(this)
         apps = Apps.load(this)
         render()
@@ -115,12 +127,14 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        Updater.onAvailable = null
         handler.removeCallbacks(tick); handler.removeCallbacks(blink); handler.removeCallbacks(frame)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         reset()
+        if (intent.getBooleanExtra("update", false)) Updater.check(this, manual = true) { showUpdate() }
     }
 
     // Un launcher no se cierra con "atrás"
@@ -201,6 +215,11 @@ class MainActivity : Activity() {
             setOnClickListener { Keyboard.makeDefault(this@MainActivity) }
             setOnLongClickListener { cfg.hideKeyboardHint = true; builtRev = cfg.rev; visibility = View.GONE; true }
         }
+        updBanner = dots(2f, pal.accent).apply {
+            setPadding(0, px(14f), 0, 0)
+            visibility = View.GONE
+            setOnClickListener { Updater.check(this@MainActivity, manual = true) { showUpdate() } }
+        }
         listLabel = dots(2f, pal.dim).apply { setPadding(0, px(44f), 0, px(16f)) }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -253,6 +272,7 @@ class MainActivity : Activity() {
         col.addView(info, full())
         col.addView(hint, full())
         col.addView(kbHint, full())
+        col.addView(updBanner, full())
         col.addView(listLabel, full())
         // Zona central: apps fijadas y, si está activado, el icono del tiempo en la esquina opuesta al lado de las apps
         weather = WeatherView(this).apply {

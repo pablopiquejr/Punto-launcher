@@ -114,18 +114,21 @@ Más en la carpeta `capturas/`.
 ```
 
 ## Actualizarse sola desde GitHub
-Cada `push` a `main` hace que GitHub Actions (`.github/workflows/publicar.yml`) compile Punto, lo firme y lo
-publique como *release* con el APK. En el móvil, **Ajustes de Punto › Actualizaciones**:
-- **Desde GitHub**: `usuario/repositorio` (el repositorio tiene que ser público para poder leer las releases sin clave).
-  Los APK compilados en GitHub ya lo traen puesto.
-- **Actualizar solo**: al volver a inicio, como mucho cada 3 horas, busca una versión nueva, la descarga y la instala.
-- **Buscar actualización**: lo mismo, al momento.
+La versión publicada vive en la rama `main`, carpeta `descargar/`:
+- `descargar/punto.apk`: el APK firmado (es el enlace de descarga para compartir).
+- `descargar/version.txt`: primera línea, número de versión (`versionCode`); segunda, nombre (p. ej. `7.11`).
+
+Para publicar una versión nueva: sube `versionCode`/`versionName` en `app/build.gradle.kts`, compila con
+`./gradlew assembleRelease`, copia el APK a `descargar/punto.apk`, actualiza `descargar/version.txt` y haz push.
+
+En el móvil, al volver a inicio (como mucho cada hora), Punto mira `version.txt`. Si hay una versión nueva:
+- sale **NUEVA VERSION x >** en rojo en la pantalla de inicio y una notificación; al tocar se descarga e instala;
+- con **Ajustes › Actualizaciones › Actualizar solo** activado (y el permiso para instalar dado), se instala sin preguntar.
 
 La primera vez Android pide dos cosas: permitir a Punto instalar apps y confirmar la instalación.
 Desde Android 12, las siguientes se instalan sin preguntar (Punto pasa a ser quien instaló Punto).
 
 **Clave de firma (importante):** todas las versiones deben firmarse con la misma clave o Android no deja actualizar.
-Guárdala en GitHub una sola vez: *Settings › Secrets and variables › Actions › New repository secret*,
-nombre `PUNTO_KEYSTORE_B64` y como valor el contenido de `punto-clave-base64.txt`
-(el archivo `punto.jks` en base64). La clave **no** se sube al repositorio.
-Para compilar en local, copia `punto.jks` a `keystore/punto.jks`.
+La clave **no** se sube al repositorio; para compilar en local, copia `punto.jks` a `keystore/punto.jks`.
+Opcional: con el secreto `PUNTO_KEYSTORE_B64` (el `punto.jks` en base64) puedes compilar también en GitHub
+desde *Actions › Publicar APK › Run workflow*.

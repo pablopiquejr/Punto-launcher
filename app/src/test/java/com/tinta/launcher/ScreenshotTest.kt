@@ -71,6 +71,13 @@ class ScreenshotTest {
     }
 
     @Test fun a_inicio() { prefs("negro/rejilla"); shot(MainActivity::class.java, "01_negro_rejilla") }
+    @Test fun a2_actualizacion() {
+        prefs("negro/rejilla")
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("tinta_update", 0).edit()
+            .putLong("avail", 9999).putString("availName", "7.12").putLong("lastCheck", System.currentTimeMillis()).commit()
+        shot(MainActivity::class.java, "27_aviso_actualizacion")
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("tinta_update", 0).edit().clear().commit()
+    }
     @Test fun b_busqueda() {
         prefs("negro/rejilla")
         shot(MainActivity::class.java, "02_busqueda") { findEdit(it.window.decorView)!!.setText("ma") }
