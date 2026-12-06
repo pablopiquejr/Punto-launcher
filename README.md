@@ -1,5 +1,7 @@
 # Punto — launcher minimalista de matriz de puntos
 
+**Descargar:** [punto.apk](https://github.com/pablopiquejr/Punto-launcher/raw/main/descargar/punto.apk) — ábrela en el móvil para instalar (Android 8 o superior).
+
 Launcher para Android 8 o superior (unos 65 KB, sin dependencias). Todo el texto se dibuja con una tipografía
 propia de puntos 5×7: hora, fecha, batería y nombres de las apps. Solo negro, blanco, grises y rojo.
 
