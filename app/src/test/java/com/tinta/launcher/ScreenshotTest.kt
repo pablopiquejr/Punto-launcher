@@ -113,7 +113,9 @@ class ScreenshotTest {
         shot(WallpaperMakerActivity::class.java, "30_crear_fondo")
     }
     @Test fun a4b_temas_nuevos() {
-        val ids = listOf(1, 2, 3).flatMap { k -> listOf(Generator.id(listOf("informatica"), k * 13), Generator.id(listOf("videojuegos"), k * 17)) } +
+        val ids = listOf("gato", "perro", "ciervo", "pajaros", "peces", "buho", "ballena").map { Generator.id(listOf(it), 21) } +
+            Generator.id(listOf("perro", "montana"), 4) + Generator.id(listOf("ciervo", "naturaleza"), 6) + Generator.id(listOf("ballena", "pajaros"), 3) +
+            listOf(1, 2).flatMap { k -> listOf(Generator.id(listOf("informatica"), k * 13), Generator.id(listOf("videojuegos"), k * 17)) } +
             Generator.id(listOf("montana", "ciudad"), 9) + Generator.id(listOf("videojuegos", "espacio"), 10) +
             Generator.id(listOf("naturaleza", "informatica"), 11) + Generator.id(listOf("informatica", "videojuegos"), 12) +
             Generator.id(listOf("mar", "amor"), 8) + Generator.id(listOf("musica", "geometrico"), 5)
@@ -153,6 +155,47 @@ class ScreenshotTest {
             c.save(); c.translate((i * cw).toFloat(), (k * ch).toFloat()); v.draw(c); c.restore()
         }
         File(dir, "34_juguetes.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    @Test fun a9_mascotas() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val n = Glyph.pets.size
+        val cw = 300; val ch = 330
+        val out = Bitmap.createBitmap(cw * n, ch * 3, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF000000.toInt())
+        for (i in 0 until n) for (k in 0 until 3) {
+            GlyphView.hourForTests = if (k == 2) 2 else 12
+            val v = GlyphView(ctx).apply { toy = 10; pet = i; align = 1 }
+            if (k == 1) { v.tap(); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(220)) }
+            v.measure(View.MeasureSpec.makeMeasureSpec(cw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ch, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, cw, ch)
+            c.save(); c.translate((i * cw).toFloat(), (k * ch).toFloat()); v.draw(c); c.restore()
+        }
+        File(dir, "36_mascotas.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    @Test fun b2_vida() {
+        // planeador: a las 4 generaciones está igual pero movido una casilla en diagonal
+        val w = 10; val h = 10
+        val cells = BooleanArray(w * h)
+        for ((x, y) in Life.figures[0].second) cells[(y + 1) * w + x + 1] = true
+        val sim = Life.Sim(Life.Seed(w, h, cells))
+        repeat(4) { sim.step() }
+        for ((x, y) in Life.figures[0].second) check(sim.alive(x + 2, y + 2)) { "planeador mal en $x,$y" }
+        check((0 until w * h).count { sim.alive(it % w, it / w) } == 5)
+        // un punto solo muere; al rato vuelve a empezar desde el dibujo
+        val one = BooleanArray(w * h).also { it[55] = true }
+        val s2 = Life.Sim(Life.Seed(w, h, one))
+        s2.step(); check(!s2.alive(5, 5))
+        repeat(20) { s2.step() }
+        // tras reiniciar vuelve a tener la casilla (o ya ha muerto otra vez): solo se comprueba que no explota
+        // editor y fondo en inicio
+        val n = Life.save(RuntimeEnvironment.getApplication(), Life.Seed(w, h, cells))
+        prefs("negro/vida-$n")
+        shot(LifeActivity::class.java, "37_vida_editor") { a ->
+            val b = LifeActivity::class.java.getDeclaredField("board").apply { isAccessible = true }.get(a)
+            b.javaClass.getMethod("stamp", List::class.java).invoke(b, Life.figures[2].second)
+            b.javaClass.getMethod("stamp", List::class.java).invoke(b, Life.figures[3].second)
+        }
+        shot(MainActivity::class.java, "38_vida_inicio")
     }
     @Test fun a6_letra_grande() {
         prefs("negro/rejilla")

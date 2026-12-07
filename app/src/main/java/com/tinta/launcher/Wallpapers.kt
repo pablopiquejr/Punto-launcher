@@ -31,7 +31,10 @@ data class Palette(
  * Coordenadas "cuadradas": X = u, Y = v * a (así los círculos son redondos).
  */
 class Pattern(val id: String, val name: String, val baseGrid: Boolean = true,
-              val f: (u: Float, v: Float, a: Float, c: Int, r: Int, t: Float) -> Float)
+              val f: (u: Float, v: Float, a: Float, c: Int, r: Int, t: Float) -> Float) {
+    /** Se llama antes de pintar cada fotograma con el tamaño real de la rejilla (p. ej. para simular el juego de la vida). */
+    var prepare: ((cols: Int, rows: Int, t: Float) -> Unit)? = null
+}
 
 data class Wallpaper(val palette: Palette, val pattern: Pattern) {
     val id get() = "${palette.id}/${pattern.id}"
@@ -307,6 +310,7 @@ class WallpaperDrawable(
         if (!w.pattern.baseGrid) return
         val a = height.toFloat() / width
         val rMax = pitch * 0.36f
+        w.pattern.prepare?.invoke((width / pitch).toInt() + 1, (height / pitch).toInt() + 1, t)
         grid(width, height) { x, y, cc, r ->
             val i = clamp(w.pattern.f(x / width, y / height, a, cc, r, t))
             if (i > 0.02f) {

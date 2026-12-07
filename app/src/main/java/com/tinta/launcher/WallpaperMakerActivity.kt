@@ -137,6 +137,13 @@ class WallpaperMakerActivity : Activity() {
             text = "SE RECORTA A LA PANTALLA Y SE CONVIERTE EN PUNTOS: LO CLARO SE ENCIENDE. INVERTIR HACE LO CONTRARIO."
         }, LinearLayout.LayoutParams(-1, -2))
 
+        section("ESPECIAL")
+        button("JUEGO DE LA VIDA >") { startActivity(Intent(this, LifeActivity::class.java)); finish() }
+        box.addView(DotParagraph(this).apply {
+            dot = dp(1.5f); color = pal.dim; setPadding(0, px(4f), 0, 0)
+            text = "DIBUJAS LAS CASILLAS VIVAS Y EL FONDO LAS SIMULA EN TIEMPO REAL."
+        }, LinearLayout.LayoutParams(-1, -2))
+
         section("MOVIMIENTO")
         button(if (cfg.animate) "FONDO ANIMADO: SI" else "FONDO ANIMADO: NO") { cfg.animate = !cfg.animate; build() }
 

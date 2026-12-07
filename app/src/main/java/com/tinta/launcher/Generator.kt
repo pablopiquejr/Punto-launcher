@@ -34,6 +34,8 @@ object Generator {
         Theme("montana", "MONTAÑA"), Theme("ciudad", "CIUDAD"), Theme("naturaleza", "NATURALEZA"),
         Theme("geometrico", "GEOMETRICO"), Theme("amor", "AMOR"),
         Theme("informatica", "INFORMATICA"), Theme("videojuegos", "VIDEOJUEGOS"),
+        Theme("gato", "GATO"), Theme("perro", "PERRO"), Theme("ciervo", "CIERVO"), Theme("pajaros", "PAJAROS"),
+        Theme("peces", "PECES"), Theme("buho", "BUHO"), Theme("ballena", "BALLENA"),
     )
 
     /** Temas de paisaje: ocupan la parte de abajo (horizonte); el resto son figuras que flotan encima. */
@@ -43,7 +45,7 @@ object Generator {
     /** Carpeta de la app (la pone PuntoApp al arrancar) para leer las fotos guardadas. */
     @Volatile var dir: File? = null
 
-    fun isCustom(id: String) = id.startsWith("gen-") || id.startsWith("foto-")
+    fun isCustom(id: String) = id.startsWith("gen-") || id.startsWith("foto-") || id.startsWith("vida-")
 
     fun id(themeIds: List<String>, seed: Int) = "gen-${themeIds.joinToString("+")}-$seed"
 
@@ -52,6 +54,7 @@ object Generator {
         val p = when {
             id.startsWith("gen-") -> build(id)
             id.startsWith("foto-") -> photo(id)
+            id.startsWith("vida-") -> Life.pattern(id)
             else -> null
         } ?: return null
         cache[id] = p
@@ -60,6 +63,7 @@ object Generator {
 
     fun nameOf(id: String): String = when {
         id.startsWith("foto-") -> "FOTO"
+        id.startsWith("vida-") -> "JUEGO DE LA VIDA"
         id.startsWith("gen-") -> id.removePrefix("gen-").substringBeforeLast('-').split('+')
             .mapNotNull { t -> themes.firstOrNull { it.id == t }?.name }.joinToString(" + ").ifEmpty { "CREADO" }
         else -> ""
@@ -127,6 +131,13 @@ object Generator {
             "amor" -> love(rnd)
             "informatica" -> computing(rnd)
             "videojuegos" -> games(rnd)
+            "gato" -> cat(rnd)
+            "perro" -> dog(rnd)
+            "ciervo" -> deer(rnd)
+            "pajaros" -> birds(rnd)
+            "peces" -> fishes(rnd)
+            "buho" -> owl(rnd)
+            "ballena" -> whale(rnd)
             else -> { _, _, _, _, _, _ -> 0f }
         }
         return { u, v, a, c, r, t -> f(u, v, a, c, r, t) * k }
@@ -558,6 +569,239 @@ object Generator {
                     }
                 }
                 snake
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- animales
+    // Siluetas hechas con elipses, cápsulas y triángulos en coordenadas locales (-1..1); relleno tenue,
+    // borde brillante y detalles (ojos, manchas) aparte.
+    private fun ell(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float) =
+        ((x - cx) / rx).let { it * it } + ((y - cy) / ry).let { it * it } <= 1f
+    private fun cap(x: Float, y: Float, x0: Float, y0: Float, x1: Float, y1: Float, r: Float): Boolean {
+        val dx = x1 - x0; val dy = y1 - y0
+        val k = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy + 1e-6f)).coerceIn(0f, 1f)
+        return hypot(x - x0 - k * dx, y - y0 - k * dy) <= r
+    }
+    private fun tri(x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float): Boolean {
+        val d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
+        val d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
+        val d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
+        return !(((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0)))
+    }
+
+    /**
+     * Figura de animal: [inside] dice si (x, y) locales caen dentro de la silueta en el instante t;
+     * [detail] devuelve un brillo fijo para zonas especiales (ojos, pecho blanco…) o null.
+     */
+    private fun creature(cx: Float, cyK: Float, S: Float, flip: Boolean,
+                         inside: (x: Float, y: Float, t: Float) -> Boolean,
+                         detail: (x: Float, y: Float, t: Float) -> Float? = { _, _, _ -> null }): F =
+        { u, v, a, _, _, t ->
+            var x = (u - cx) / S; val y = (v * a - a * cyK) / S
+            if (flip) x = -x
+            if (abs(x) > 1.3f || abs(y) > 1.3f || !inside(x, y, t)) 0f else {
+                val e = 0.03f / S
+                val edge = !inside(x + e, y, t) || !inside(x - e, y, t) || !inside(x, y + e, t) || !inside(x, y - e, t)
+                detail(x, y, t) ?: if (edge) 1f else 0.4f
+            }
+        }
+
+    private fun blinking(t: Float, every: Float, ph: Float) = ((t + ph) % every) < 0.18f
+
+    private fun cat(rnd: Random): F {
+        val ph = rnd.f(0f, 5f)
+        return creature(rnd.f(0.4f, 0.6f), rnd.f(0.62f, 0.7f), rnd.f(0.4f, 0.46f), rnd.nextBoolean(), { x, y, t ->
+            // cola que se mece despacio
+            var tail = false
+            var px = -0.38f; var py = 0.78f
+            for (k in 1..7) {
+                val s = k / 7f
+                val nx = -0.38f - 0.42f * s + 0.12f * sin(t * 1.3f + ph) * s * s
+                val ny = 0.78f - 1.0f * s * s
+                if (cap(x, y, px, py, nx, ny, 0.075f)) { tail = true; break }
+                px = nx; py = ny
+            }
+            tail || ell(x, y, 0f, 0.38f, 0.45f, 0.52f) || ell(x, y, 0.28f, 0.18f, 0.24f, 0.42f) ||
+                ell(x, y, 0.38f, -0.33f, 0.29f, 0.25f) ||
+                tri(x, y, 0.16f, -0.45f, 0.24f, -0.82f, 0.38f, -0.52f) || tri(x, y, 0.44f, -0.54f, 0.58f, -0.8f, 0.62f, -0.42f) ||
+                cap(x, y, 0.3f, 0.4f, 0.31f, 0.86f, 0.08f) || ell(x, y, 0f, 0.86f, 0.5f, 0.08f)
+        }, { x, y, t ->
+            when {
+                ell(x, y, 0.5f, -0.36f, 0.06f, if (blinking(t, 5f, ph)) 0.015f else 0.06f) -> 0f
+                ell(x, y, 0.67f, -0.27f, 0.035f, 0.03f) -> 1f
+                cap(x, y, 0.62f, -0.22f, 0.86f, -0.27f, 0.012f) || cap(x, y, 0.62f, -0.2f, 0.85f, -0.13f, 0.012f) -> 1f
+                else -> null
+            }
+        })
+    }
+
+    private fun dog(rnd: Random): F {
+        // shiba inu sentado: orejas de punta, cola enroscada que se mueve, pecho y hocico blancos
+        val ph = rnd.f(0f, 5f)
+        return creature(rnd.f(0.4f, 0.6f), rnd.f(0.62f, 0.7f), rnd.f(0.4f, 0.46f), rnd.nextBoolean(), { x, y, t ->
+            val wag = 0.06f * sin(t * 6f + ph)
+            val tx = x + 0.45f; val ty = y + 0.02f - wag
+            val dr = hypot(tx, ty)
+            val tail = abs(dr - 0.19f) < 0.08f && !(tx > 0.05f && ty > 0f)
+            tail || ell(x, y, -0.05f, 0.36f, 0.46f, 0.5f) || ell(x, y, 0.25f, 0.16f, 0.25f, 0.44f) ||
+                ell(x, y, 0.35f, -0.38f, 0.28f, 0.25f) || ell(x, y, 0.62f, -0.29f, 0.17f, 0.11f) ||
+                tri(x, y, 0.16f, -0.52f, 0.22f, -0.86f, 0.37f, -0.6f) || tri(x, y, 0.37f, -0.6f, 0.5f, -0.87f, 0.56f, -0.52f) ||
+                cap(x, y, 0.3f, 0.4f, 0.32f, 0.86f, 0.08f) || ell(x, y, -0.05f, 0.86f, 0.5f, 0.08f)
+        }, { x, y, t ->
+            when {
+                ell(x, y, 0.42f, -0.42f, 0.05f, if (blinking(t, 4f, ph)) 0.015f else 0.05f) -> 0f
+                ell(x, y, 0.78f, -0.33f, 0.04f, 0.035f) -> 0f
+                // marcas blancas (urajiro): hocico, mejilla y pecho
+                ell(x, y, 0.62f, -0.25f, 0.14f, 0.07f) || ell(x, y, 0.3f, 0.12f, 0.15f, 0.35f) || ell(x, y, 0.4f, -0.27f, 0.1f, 0.07f) -> 0.9f
+                // lengua fuera de vez en cuando
+                ((t + ph) % 7f) < 2.5f && ell(x, y, 0.66f, -0.16f, 0.04f, 0.06f) -> 1f
+                else -> null
+            }
+        })
+    }
+
+    private fun deer(rnd: Random): F {
+        // ciervo de perfil: baja la cabeza a pastar de vez en cuando y mueve la cola
+        val ph = rnd.f(0f, 9f)
+        val pivX = 0.35f; val pivY = 0.02f
+        return creature(rnd.f(0.45f, 0.55f), rnd.f(0.66f, 0.72f), rnd.f(0.42f, 0.46f), rnd.nextBoolean(), { x, y, t ->
+            val cyc = (t + ph) % 12f
+            val ang = when { cyc < 3f -> 0f; cyc < 4f -> (cyc - 3f); cyc < 8f -> 1f; cyc < 9f -> 1f - (cyc - 8f); else -> 0f } * 1.05f
+            // la cabeza gira hacia abajo alrededor de la base del cuello
+            val c = cos(ang); val s = sin(ang)
+            val hx = pivX + (x - pivX) * c + (y - pivY) * s
+            val hy = pivY - (x - pivX) * s + (y - pivY) * c
+            val head = cap(hx, hy, 0.35f, 0.05f, 0.5f, -0.45f, 0.11f) || ell(hx, hy, 0.58f, -0.5f, 0.16f, 0.1f) ||
+                ell(hx, hy, 0.72f, -0.45f, 0.1f, 0.07f) || ell(hx, hy, 0.44f, -0.63f, 0.09f, 0.04f) ||
+                cap(hx, hy, 0.52f, -0.58f, 0.45f, -1.02f, 0.045f) || cap(hx, hy, 0.48f, -0.8f, 0.33f, -0.93f, 0.04f) ||
+                cap(hx, hy, 0.46f, -0.93f, 0.57f, -1.08f, 0.04f) || cap(hx, hy, 0.5f, -0.7f, 0.64f, -0.84f, 0.04f)
+            val tailUp = ((t + ph) % 5f) < 0.4f
+            head || ell(x, y, 0f, 0.15f, 0.5f, 0.25f) ||
+                cap(x, y, -0.36f, 0.3f, -0.38f, 0.86f, 0.05f) || cap(x, y, -0.22f, 0.3f, -0.18f, 0.86f, 0.05f) ||
+                cap(x, y, 0.3f, 0.3f, 0.33f, 0.86f, 0.05f) || cap(x, y, 0.4f, 0.3f, 0.44f, 0.86f, 0.05f) ||
+                ell(x, y, -0.52f, if (tailUp) -0.02f else 0.06f, 0.07f, 0.05f)
+        }, { x, y, _ ->
+            // manchas claras en el lomo
+            if (ell(x, y, 0f, 0.15f, 0.42f, 0.18f) && ((x * 20f).toInt() + (y * 20f).toInt()) % 5 == 0 && y < 0.12f) 0.8f else null
+        })
+    }
+
+    private fun birds(rnd: Random): F {
+        val n = rnd.nextInt(4, 8)
+        val bx = FloatArray(n) { rnd.f(0f, 1f) }; val by = FloatArray(n) { rnd.f(0.3f, 0.75f) }
+        val sz = FloatArray(n) { rnd.f(0.06f, 0.11f) }; val sp = FloatArray(n) { rnd.f(0.025f, 0.045f) }
+        val fl = FloatArray(n) { rnd.f(5f, 8f) }; val ph = FloatArray(n) { rnd.f(0f, 6f) }
+        val dir = if (rnd.nextBoolean()) 1f else -1f
+        return { u, v, a, _, _, t ->
+            var m = 0f
+            for (i in 0 until n) {
+                // en bandada: avanzan juntos, cada uno a su ritmo, y dan la vuelta a la pantalla
+                val x0 = ((bx[i] + dir * t * sp[i]) % 1.3f + 1.3f) % 1.3f - 0.15f
+                val y0 = a * by[i] + 0.02f * sin(t * 0.8f + ph[i])
+                val s = sz[i]
+                val flap = sin(t * fl[i] + ph[i])
+                val tipY = y0 - s * 0.6f * flap
+                val X = u - x0; val Y = v * a - y0
+                if (abs(X) > s * 1.2f || abs(Y) > s) continue
+                val w = 0.017f
+                if (cap(X, Y, 0f, 0f, -s, tipY - y0, w) || cap(X, Y, 0f, 0f, s, tipY - y0, w) || hypot(X, Y) < w * 1.4f) m = 1f
+            }
+            m
+        }
+    }
+
+    private fun fishes(rnd: Random): F {
+        val n = rnd.nextInt(4, 8)
+        val fy = FloatArray(n) { rnd.f(0.5f, 0.9f) }; val fx = FloatArray(n) { rnd.f(0f, 1.3f) }
+        val sz = FloatArray(n) { rnd.f(0.07f, 0.12f) }; val sp = FloatArray(n) { rnd.f(0.02f, 0.05f) }
+        val d = FloatArray(n) { if (rnd.nextFloat() < 0.7f) 1f else -1f }; val ph = FloatArray(n) { rnd.f(0f, 6f) }
+        val seed = rnd.nextInt()
+        return { u, v, a, c, _, t ->
+            var m = 0f
+            val Y = v * a
+            for (i in 0 until n) {
+                val x0 = ((fx[i] + d[i] * t * sp[i]) % 1.4f + 1.4f) % 1.4f - 0.2f
+                val y0 = a * fy[i] + 0.015f * sin(t * 1.2f + ph[i])
+                val s = sz[i]
+                val X = (u - x0) * d[i]; val YY = Y - y0
+                if (abs(X) > s * 2f || abs(YY) > s) continue
+                val wig = 0.25f * s * sin(t * 6f + ph[i])
+                val body = ell(X, YY, 0f, 0f, s, s * 0.45f)
+                val tail = tri(X, YY, -s * 0.8f, 0f, -s * 1.6f, -s * 0.5f + wig, -s * 1.6f, s * 0.5f + wig)
+                if (body || tail) {
+                    m = maxOf(m, if (body && hypot(X - s * 0.5f, YY + s * 0.1f) < s * 0.14f) 0.05f else if (body) 0.85f else 0.55f)
+                }
+            }
+            // burbujas que suben
+            val hs = hash(c, 9, seed)
+            if (m == 0f && hs > 0.9f) {
+                val py = a * (1f - ((t * 0.05f + hs * 3f) % 0.6f))
+                if (abs(Y - py) < 0.012f) m = 0.6f
+            }
+            m
+        }
+    }
+
+    private fun owl(rnd: Random): F {
+        val ph = rnd.f(0f, 5f)
+        return creature(rnd.f(0.42f, 0.58f), rnd.f(0.62f, 0.7f), rnd.f(0.38f, 0.42f), false, { x, y, _ ->
+            ell(x, y, 0f, 0.1f, 0.55f, 0.72f) || tri(x, y, -0.48f, -0.4f, -0.5f, -0.82f, -0.22f, -0.55f) ||
+                tri(x, y, 0.48f, -0.4f, 0.5f, -0.82f, 0.22f, -0.55f) || cap(x, y, -0.95f, 0.85f, 0.95f, 0.85f, 0.06f)
+        }, { x, y, t ->
+            val closed = blinking(t, 6f, ph)
+            val e1 = hypot(x + 0.23f, y + 0.25f); val e2 = hypot(x - 0.23f, y + 0.25f)
+            when {
+                e1 < 0.2f || e2 < 0.2f -> when {
+                    closed -> if (abs(y + 0.25f) < 0.035f) 1f else 0.15f
+                    e1 < 0.07f || e2 < 0.07f -> 1f
+                    e1 > 0.15f || e2 > 0.15f -> if (minOf(e1, e2) > 0.15f) 1f else 0.15f
+                    else -> 0.15f
+                }
+                tri(x, y, -0.07f, -0.12f, 0.07f, -0.12f, 0f, 0.05f) -> 1f
+                // plumas del pecho en uves
+                ell(x, y, 0f, 0.35f, 0.33f, 0.38f) -> if (((y * 12f + abs(x) * 6f).toInt()) % 3 == 0) 0.8f else 0.3f
+                cap(x, y, -0.15f, 0.7f, -0.15f, 0.85f, 0.04f) || cap(x, y, 0.15f, 0.7f, 0.15f, 0.85f, 0.04f) -> 1f
+                else -> null
+            }
+        })
+    }
+
+    private fun whale(rnd: Random): F {
+        val ph = rnd.f(0f, 8f)
+        val flip = rnd.nextBoolean()
+        val body = creature(rnd.f(0.45f, 0.55f), rnd.f(0.66f, 0.74f), rnd.f(0.46f, 0.5f), flip, { x, y0, t ->
+            val y = y0 - 0.04f * sin(t * 0.7f + ph) // sube y baja despacio
+            val fl = 0.08f * sin(t * 1.4f + ph)
+            ell(x, y, 0.05f, 0f, 0.75f, 0.27f) || cap(x, y, -0.6f, 0.02f, -0.95f, -0.12f + fl, 0.08f) ||
+                tri(x, y, -0.95f, -0.12f + fl, -1.2f, -0.3f + fl, -1.15f, 0.02f + fl) ||
+                tri(x, y, 0.05f, 0.18f, 0.3f, 0.2f, 0.12f, 0.42f)
+        }, { x, y0, t ->
+            val y = y0 - 0.04f * sin(t * 0.7f + ph)
+            when {
+                hypot(x - 0.52f, y + 0.02f) < 0.045f -> 0f
+                // pliegues de la garganta
+                y > 0.1f && x > 0f && x < 0.6f && ((y * 40f).toInt() % 2 == 0) -> 0.75f
+                else -> null
+            }
+        })
+        return { u, v, a, c, r, t ->
+            val m = body(u, v, a, c, r, t)
+            if (m > 0f) m else {
+                // chorro de agua cada pocos segundos, sobre la cabeza
+                val cyc = (t + ph) % 9f
+                if (cyc > 2f) 0f else {
+                    val S = 0.48f
+                    val hx = 0.5f + (if (flip) -0.45f else 0.45f) * S * 0.9f
+                    val top = a * 0.7f - 0.1f * S
+                    val h = 0.18f * sin(PI.toFloat() * cyc / 2f)
+                    val Y = v * a
+                    val dyy = top - Y
+                    if (dyy < 0f || dyy > h) 0f else {
+                        val spread = 0.01f + 0.05f * (dyy / (h + 1e-3f)).pow(2)
+                        if (abs(abs(u - hx) - spread) < 0.012f || abs(u - hx) < 0.008f) 0.8f else 0f
+                    }
+                }
             }
         }
     }

@@ -73,6 +73,8 @@
             android:screenOrientation="portrait" android:excludeFromRecents="true" />
         <activity android:name=".WallpaperMakerActivity" android:exported="false"
             android:screenOrientation="portrait" android:excludeFromRecents="true" />
+        <activity android:name=".LifeActivity" android:exported="false"
+            android:screenOrientation="portrait" android:excludeFromRecents="true" />
         <activity android:name=".BlockerSettingsActivity" android:exported="false"
             android:screenOrientation="portrait" android:excludeFromRecents="true" />
         <activity android:name=".ChallengeActivity" android:exported="false"

@@ -110,6 +110,15 @@ class SettingsActivity : Activity() {
                 if (it == 0) cfg.glyph = false else { cfg.glyph = true; cfg.glyphToy = it - 1 }
             }
         }
+        row("MASCOTA", Glyph.pets[cfg.glyphPet.coerceIn(0, Glyph.pets.size - 1)],
+            info = "El animalito del juguete MASCOTA (el perro es un shiba inu). Parpadea, se duerme de noche y salta si lo tocas.") {
+            pick("Mascota", Glyph.pets.map { it.lowercase().replaceFirstChar { c -> c.uppercase() } }, cfg.glyphPet) {
+                cfg.glyphPet = it; cfg.glyph = true; cfg.glyphToy = Glyph.toys.indexOfFirst { t -> t.id == 10 }
+            }
+        }
+        row("JUEGO DE LA VIDA", "DIBUJAR >", info = "Fondo especial: tocas las casillas que empiezan vivas y el fondo simula el juego de la vida de Conway en tiempo real. Si todo muere o se para, vuelve a empezar.") {
+            startActivity(Intent(this, LifeActivity::class.java))
+        }
         row("BOTON DE AJUSTES EN INICIO", if (cfg.hideSettingsButton) "NO" else "SI",
             info = "Los tres puntos rojos de abajo. Si los quitas, entras a ajustes manteniendo pulsado el fondo de pantalla (funciona siempre).") {
             cfg.hideSettingsButton = !cfg.hideSettingsButton; build()

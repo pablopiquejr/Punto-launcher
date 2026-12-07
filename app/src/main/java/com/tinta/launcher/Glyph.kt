@@ -40,7 +40,10 @@ object Glyph {
         Toy(7, "BATERIA", "Carga que queda, como un vaso lleno."),
         Toy(8, "CRONOMETRO", "Toca: empezar, parar y volver a cero."),
         Toy(9, "NIVEL", "Burbuja para ver si algo esta recto."),
+        Toy(10, "MASCOTA", "Un animalito que parpadea, duerme de noche y salta si lo tocas."),
     )
+    /** Animales de la mascota (el perro es un shiba inu). */
+    val pets = listOf("SHIBA", "GATO", "CONEJO", "POLLITO", "PANDA", "PINGUINO")
 }
 
 /** Lienzo de N×N niveles: 0 apagado, 0..1 brillo, ≥ 2 en color de acento. */
@@ -74,6 +77,21 @@ private class Mat(val n: Int) {
                 for (a in 0 until k) for (b in 0 until k) set(x0 + i * (DotFont.W + 1) * k + col * k + a, y0 + row * k + b, l)
         }
     }
+    // pintura que pisa lo de debajo (también para apagar, l = 0): las figuras se dibujan por capas
+    fun put(x: Int, y: Int, l: Float) { if (x in 0 until n && y in 0 until n) v[y * n + x] = l }
+    fun fill(l: Float, test: (x: Int, y: Int) -> Boolean) { for (y in 0 until n) for (x in 0 until n) if (test(x, y)) v[y * n + x] = l }
+    fun fe(cx: Float, cy: Float, rx: Float, ry: Float, l: Float) = fill(l) { x, y -> ((x - cx) / rx).let { it * it } + ((y - cy) / ry).let { it * it } <= 1f }
+    fun ft(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, l: Float) = fill(l) { x, y ->
+        val d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
+        val d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
+        val d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
+        !(((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0)))
+    }
+    fun fl(x0: Float, y0: Float, x1: Float, y1: Float, l: Float, w: Float = 0.5f) = fill(l) { x, y ->
+        val dx = x1 - x0; val dy = y1 - y0; val len2 = dx * dx + dy * dy
+        val t = if (len2 == 0f) 0f else (((x - x0) * dx + (y - y0) * dy) / len2).coerceIn(0f, 1f)
+        hypot(x - (x0 + t * dx), y - (y0 + t * dy)) <= w
+    }
     fun heart(cx: Float, cy: Float, s: Float, l: Float) = each { x, y ->
         val X = (x - cx) / s; val Y = -(y - cy) / s
         val q = X * X + Y * Y - 1f
@@ -90,6 +108,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     var align = 2
     var toy = 0
         set(v) { field = v.coerceIn(0, Glyph.toys.size - 1); resetToy(); updateSensor(); requestLayout(); invalidate() }
+    var pet = 0
+        set(v) { field = v.coerceIn(0, Glyph.pets.size - 1); invalidate() }
 
     private val N = 25
     private val m = Mat(N)
@@ -143,6 +163,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             3 -> if (!busy) { result = rnd.nextInt(3); t0 = now(); label = "" }
             4 -> { result = (result + 1 + rnd.nextInt(FACES.size - 1)) % FACES.size; label = FACES[result]; t0 = now() }
             5 -> if (!busy) { bottleFrom = bottleTo % 360f; bottleTo = bottleFrom + 720f + rnd.nextFloat() * 720f; t0 = now(); label = "" }
+            10 -> t0 = now()
             8 -> {
                 when {
                     swRun -> { swAcc += now() - swStart; swRun = false }
@@ -207,11 +228,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         for (y in 0 until N) for (x in 0 until N) {
             if (hypot(x - m.c, y - m.c) > R - 0.2f) continue // matriz redonda
             val l = m.v[y * N + x]
-            paint.color = when {
-                l >= 2f -> accent
-                l > 0f -> blend(ghost, fg, 0.25f + 0.75f * l.coerceAtMost(1f))
-                else -> ghost
-            }
+            // solo blanco y negro, como la matriz de los Nothing: niveles de gris y nada de color
+            paint.color = if (l > 0f) blend(ghost, fg, 0.1f + 0.9f * l.coerceAtMost(1f).pow(1.4f)) else ghost
             val cx = x0 + x * p + p / 2; val cy = y0 + y * p + p / 2
             c.drawCircle(cx, cy, r, paint)
             if (shown && l > 0f) LedGrid.claim(loc[0] + cx, loc[1] + cy, r, claimed, vis)
@@ -223,7 +241,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         var lx = when (align) { 0 -> 0f; 1 -> (width - tw) / 2f; else -> width - tw - 2 * d }
         var ly = y0 + iconW + 8 * d
         if (active) { lx += LedGrid.shift(loc[0] + lx + ld / 2, LedGrid.ox, ld); ly += LedGrid.shift(loc[1] + ly + ld / 2, LedGrid.oy, ld) }
-        paint.color = if (label.isNotEmpty() && t0 != 0L && toy in listOf(0, 1, 2, 3, 5)) accent else dim
+        paint.color = if (label.isNotEmpty() && t0 != 0L && toy in listOf(0, 1, 2, 3, 5)) fg else dim
         text.forEachIndexed { i, ch ->
             val g = DotFont.glyph(ch)
             for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) if (g[row * DotFont.W + col])
@@ -254,7 +272,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             6 -> { clock(); false }
             7 -> { battery(); false }
             8 -> { stopwatch(); swRun }
-            else -> { level(); false }
+            9 -> { level(); false }
+            else -> { petFace(s); true }
         }
     }
 
@@ -499,6 +518,112 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         label = String.format("%02d:%02d", min, sec) + when { swRun -> ""; ms > 0 -> " PAUSA"; else -> "" }
     }
 
+    // ---------- mascota: cara de animalito con vida propia
+    private fun petFace(s: Float) {
+        val nowS = now() / 1000f
+        val hour = hourForTests ?: java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val happy = s < 1.8f
+        val asleep = !happy && (hour >= 23 || hour < 7) && s > 20f
+        val blink = (now() % 4300) < 150
+        val eyes = when { happy -> 2; asleep || blink -> 1; else -> 0 }
+        val twitch = (now() % 7300) < 220
+        val tmp = Mat(N)
+        fun eye(cx: Float, cy: Float, l: Float, r: Float = 1.4f) = when (eyes) {
+            0 -> tmp.fe(cx, cy, r, r, l)
+            1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
+            else -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
+        }
+        // estilo matriz: relleno tenue, contorno marcado y rasgos (ojos, nariz…) en blanco
+        when (pet) {
+            0 -> { // shiba inu: orejas de punta, cejas y hocico claros, lengua fuera a ratos
+                tmp.ft(if (twitch) 5f else 4f, 2f, 3f, 11f, 10f, 7f, 0.3f); tmp.ft(20f, 2f, 21f, 11f, 14f, 7f, 0.3f)
+                tmp.ft(5f, 4.5f, 4.5f, 9f, 8f, 7.2f, 0.12f); tmp.ft(19f, 4.5f, 19.5f, 9f, 16f, 7.2f, 0.12f)
+                tmp.fe(12f, 13.5f, 9f, 8f, 0.3f)
+                tmp.fe(12f, 17.5f, 5.5f, 4f, 0.55f); tmp.fe(6.5f, 15.5f, 2.5f, 2f, 0.55f); tmp.fe(17.5f, 15.5f, 2.5f, 2f, 0.55f)
+                tmp.fe(8.5f, 9.2f, 1.1f, 0.7f, 0.9f); tmp.fe(15.5f, 9.2f, 1.1f, 0.7f, 0.9f)
+                eye(8.5f, 12f, 1f); eye(15.5f, 12f, 1f)
+                tmp.fe(12f, 15.3f, 1.6f, 1.1f, 1f)
+                tmp.put(12, 16, 1f); tmp.put(11, 17, 1f); tmp.put(13, 17, 1f)
+                if (happy || (now() % 6000) < 2500) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.8f)
+            }
+            1 -> { // gato: orejas altas, rayas en la frente, ojos rasgados y bigotes
+                tmp.ft(3f, if (twitch) 2f else 1f, 3f, 11f, 10f, 6f, 0.3f); tmp.ft(21f, 1f, 21f, 11f, 14f, 6f, 0.3f)
+                tmp.ft(4f, 3.5f, 4f, 9f, 8f, 6.2f, 0.12f); tmp.ft(20f, 3.5f, 20f, 9f, 16f, 6.2f, 0.12f)
+                tmp.fe(12f, 14f, 9.5f, 7.5f, 0.3f)
+                tmp.fl(12f, 7f, 12f, 9.5f, 0.6f); tmp.fl(10f, 7.5f, 10f, 9.5f, 0.6f); tmp.fl(14f, 7.5f, 14f, 9.5f, 0.6f)
+                if (eyes == 0) {
+                    tmp.fe(8.5f, 12.5f, 1.8f, 2.1f, 1f); tmp.fe(15.5f, 12.5f, 1.8f, 2.1f, 1f)
+                    tmp.fl(8.5f, 11f, 8.5f, 14f, 0.1f, 0.4f); tmp.fl(15.5f, 11f, 15.5f, 14f, 0.1f, 0.4f)
+                } else { eye(8.5f, 12.5f, 1f); eye(15.5f, 12.5f, 1f) }
+                tmp.ft(10.8f, 15.4f, 13.2f, 15.4f, 12f, 16.7f, 1f)
+                tmp.fl(12f, 16.7f, 10.8f, 17.6f, 0.8f, 0.4f); tmp.fl(12f, 16.7f, 13.2f, 17.6f, 0.8f, 0.4f)
+                tmp.fl(7f, 16f, 1f, 15f, 0.8f, 0.4f); tmp.fl(7f, 17f, 1f, 18.5f, 0.8f, 0.4f)
+                tmp.fl(17f, 16f, 23f, 15f, 0.8f, 0.4f); tmp.fl(17f, 17f, 23f, 18.5f, 0.8f, 0.4f)
+            }
+            2 -> { // conejo: orejas largas (una se mueve a ratos), mofletes y dientes
+                val rx = if (twitch) 16f else 15f
+                tmp.fe(9f, 6.5f, 1.9f, 6f, 0.3f); tmp.fe(rx, 6.5f, 1.9f, 6f, 0.3f)
+                tmp.fe(9f, 6.5f, 0.8f, 4.5f, 0.12f); tmp.fe(rx, 6.5f, 0.8f, 4.5f, 0.12f)
+                tmp.fe(12f, 16f, 8f, 6.5f, 0.3f)
+                tmp.fe(9f, 19f, 2.5f, 1.8f, 0.55f); tmp.fe(15f, 19f, 2.5f, 1.8f, 0.55f)
+                eye(8.5f, 15f, 1f, 1.3f); eye(15.5f, 15f, 1f, 1.3f)
+                tmp.ft(11f, 17.2f, 13f, 17.2f, 12f, 18.3f, 1f)
+                tmp.put(12, 19, 0.8f); tmp.put(12, 20, 1f); tmp.put(12, 21, 1f)
+            }
+            3 -> { // pollito: cuerpo redondo, alas que aletean al tocarlo, pico y patitas
+                val flap = if (happy) (2f * sin(nowS * 18f)) else 0f
+                tmp.fl(12f, 5f, 11f, 2f, 0.6f); tmp.fl(12f, 5f, 13.5f, 2.5f, 0.6f)
+                tmp.fe(3.5f, 15f + flap, 2f, 3.5f, 0.2f); tmp.fe(20.5f, 15f + flap, 2f, 3.5f, 0.2f)
+                tmp.fe(12f, 13.5f, 8.5f, 8.5f, 0.3f)
+                tmp.fe(12f, 17.5f, 5f, 3.5f, 0.45f)
+                eye(9f, 11f, 1f, 1.3f); eye(15f, 11f, 1f, 1.3f)
+                tmp.fe(6.5f, 13.5f, 1.2f, 0.8f, 0.6f); tmp.fe(17.5f, 13.5f, 1.2f, 0.8f, 0.6f)
+                tmp.ft(10.5f, 13f, 13.5f, 13f, 12f, 15.5f, 1f)
+                tmp.fl(10f, 22f, 10f, 23.5f, 0.8f, 0.4f); tmp.fl(14f, 22f, 14f, 23.5f, 0.8f, 0.4f)
+            }
+            4 -> { // panda: orejas y manchas de los ojos marcadas, ojos dentro de las manchas
+                tmp.fe(5f, 5f, 3f, 3f, 0.85f); tmp.fe(19f, 5f, 3f, 3f, 0.85f)
+                tmp.fe(12f, 13.5f, 9.5f, 8.5f, 0.2f)
+                tmp.fe(8f, 12.5f, 2.6f, 3.2f, 0.85f); tmp.fe(16f, 12.5f, 2.6f, 3.2f, 0.85f)
+                if (eyes == 0) { tmp.fe(8.4f, 12f, 0.9f, 0.9f, 0f); tmp.fe(15.6f, 12f, 0.9f, 0.9f, 0f) }
+                else { eye(8f, 12f, 0f); eye(16f, 12f, 0f) }
+                tmp.fe(12f, 16.5f, 1.8f, 1.2f, 0.85f)
+                tmp.fl(12f, 17.5f, 12f, 18.5f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 10.5f, 19.3f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 13.5f, 19.3f, 0.85f, 0.4f)
+            }
+            else -> { // pingüino: cabeza marcada, cara oscura en forma de corazón, pico y aletas que saludan
+                val wave = if (happy) 2f * sin(nowS * 14f) else 0f
+                tmp.fe(2.5f, 17f + wave, 1.5f, 4f, 0.55f); tmp.fe(21.5f, 17f - wave, 1.5f, 4f, 0.55f)
+                tmp.fe(12f, 13.5f, 9.5f, 9.5f, 0.55f)
+                tmp.fe(9f, 13f, 4f, 5f, 0.15f); tmp.fe(15f, 13f, 4f, 5f, 0.15f); tmp.fe(12f, 16.5f, 5.5f, 4.5f, 0.15f)
+                eye(9.5f, 12f, 1f, 1.2f); eye(14.5f, 12f, 1f, 1.2f)
+                tmp.fe(7f, 15f, 1.2f, 0.8f, 0.5f); tmp.fe(17f, 15f, 1.2f, 0.8f, 0.5f)
+                tmp.ft(10.5f, 14.3f, 13.5f, 14.3f, 12f, 16.8f, 1f)
+            }
+        }
+        // contorno: los puntos del borde de la silueta se marcan
+        val shape = tmp.v.copyOf()
+        for (y in 0 until N) for (x in 0 until N) {
+            val i = y * N + x
+            if (shape[i] <= 0f) continue
+            val edge = x == 0 || y == 0 || x == N - 1 || y == N - 1 ||
+                shape[i - 1] <= 0f && shape[i] < 0.5f || shape[i + 1] <= 0f && shape[i] < 0.5f ||
+                shape[i - N] <= 0f && shape[i] < 0.5f || shape[i + N] <= 0f && shape[i] < 0.5f
+            if (edge) tmp.v[i] = maxOf(shape[i], 0.75f)
+        }
+        // salto al tocarla; si no, respira despacio (baja un punto)
+        val dy = if (happy) -Math.round(2.5f * abs(sin(PI.toFloat() * s / 0.45f))) else if (sin(nowS * 1.6f) > 0.75f) 1 else 0
+        for (y in 0 until N) for (x in 0 until N) {
+            val sy = y - dy
+            if (sy in 0 until N) { val l = tmp.v[sy * N + x]; if (l > 0f) m.set(x, y, l) }
+        }
+        if (happy) m.heart(20f, 6f - s * 2f, 1.6f, 1f)
+        if (asleep) { // zetas que suben
+            val zy = 6f - ((now() % 2400) / 2400f) * 4f
+            m.line(18f, zy, 21f, zy, 1f, 0.4f); m.line(21f, zy, 18f, zy + 3f, 1f, 0.4f); m.line(18f, zy + 3f, 21f, zy + 3f, 1f, 0.4f)
+        }
+        label = when { happy -> "FELIZ"; asleep -> "DURMIENDO"; else -> Glyph.pets[pet] }
+    }
+
     // ---------- nivel de burbuja
     private fun level() {
         val c = m.c
@@ -513,6 +638,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     }
 
     companion object {
+        /** Solo para las pruebas: hora fija (de día la mascota no se duerme). */
+        var hourForTests: Int? = null
         val FACES = listOf("FELIZ", "GUIÑO", "SORPRESA", "TRISTE", "ENFADO", "AMOR", "DORMIDO", "LENGUA")
         val ANSWERS = listOf("SI", "NO", "SEGURO QUE SI", "NI DE BROMA", "QUIZAS", "PREGUNTA LUEGO", "TODO APUNTA A SI", "MEJOR NO", "SIN DUDA")
     }

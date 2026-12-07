@@ -93,7 +93,8 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
 
 ## Crear fondos
 *Ajustes › Crear fondo* (o *Fondo › Crear fondo nuevo*): eliges uno o dos temas (música, espacio, mar, montaña,
-ciudad, naturaleza, geométrico, amor, informática, videojuegos) y unos colores, y Punto dibuja una figura
+ciudad, naturaleza, geométrico, amor, informática, videojuegos y animales: gato, perro, ciervo, pájaros, peces,
+búho y ballena) y unos colores, y Punto dibuja una figura
 original de puntos; cada «Otra versión» sale distinta. Al mezclar dos temas cada uno va en su sitio: el paisaje
 abajo y la figura encima, dos paisajes escalonados o dos figuras una sobre otra, sin solaparse. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
 Todos se animan si el fondo animado está activado.
@@ -106,7 +107,17 @@ Todos se animan si el fondo animado está activado.
 ## Juguetes de puntos
 - Círculo de 25×25 puntos en inicio, al otro lado de las apps (como la pantallita de puntos de los Nothing).
 - **Toca** para jugar; **mantén pulsado** para elegir otro juguete o quitarlo. También en *Ajustes › Juguetes de puntos*.
-- Cara o cruz, dado, bola mágica, piedra papel tijera, caritas, botella, reloj, batería, cronómetro y nivel de burbuja.
+- Cara o cruz, dado, bola mágica, piedra papel tijera, caritas, botella, reloj, batería, cronómetro, nivel de burbuja
+  y **mascota**: shiba inu, gato, conejo, pollito, panda o pingüino. Parpadea, mueve las orejas, respira, salta
+  contenta si la tocas y de noche se duerme.
+- Solo blanco y negro (niveles de gris), como la matriz de los Nothing.
+
+## Juego de la vida (fondo especial)
+- *Ajustes › Juego de la vida*, *Fondo › Juego de la vida* o *Crear fondo › Especial*.
+- Tocas o arrastras sobre los puntos para elegir las casillas vivas (las mismas que el fondo de inicio), o pones
+  figuras clásicas (planeador, nave, púlsar, bellota…) o un reparto al azar. PROBAR lo simula ahí mismo.
+- Al usarlo, el fondo simula el juego de la vida de Conway en tiempo real (una generación cada 0,35 s). Los bordes
+  se tocan; si todo muere o se queda quieto, vuelve a empezar desde tu dibujo.
 
 ## Tamaño de letra
 - *Ajustes › Tamaño de letra*: pequeña, normal, grande o enorme (inicio y ajustes). En normal los puntos encajan justo con los del fondo.

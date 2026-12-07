@@ -293,6 +293,7 @@ class MainActivity : Activity() {
         glyph = GlyphView(this).apply {
             fg = pal.fg; accent = pal.accent; ghost = pal.ghost; dim = pal.dim
             align = when (cfg.align) { 0 -> 2; 2 -> 0; else -> 2 }
+            pet = cfg.glyphPet
             toy = cfg.glyphToy
             contentDescription = "Juguetes de puntos"
             visibility = if (cfg.glyph) View.VISIBLE else View.GONE
@@ -537,8 +538,18 @@ class MainActivity : Activity() {
         Dialogs.builder(this, pal.isLight).setTitle("Juguete de puntos")
             .setSingleChoiceItems(names.toTypedArray(), cfg.glyphToy) { d, w ->
                 d.dismiss(); cfg.glyphToy = w; builtRev = cfg.rev; glyph.toy = w
+                if (Glyph.toys[w].id == 10) pickPet()
             }
             .setNeutralButton("Quitar de inicio") { _, _ -> cfg.glyph = false; builtRev = cfg.rev; glyph.visibility = View.GONE }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun pickPet() {
+        val names = Glyph.pets.map { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
+        Dialogs.builder(this, pal.isLight).setTitle("Elige tu mascota")
+            .setSingleChoiceItems(names.toTypedArray(), cfg.glyphPet) { d, w ->
+                d.dismiss(); cfg.glyphPet = w; builtRev = cfg.rev; glyph.pet = w
+            }
             .setNegativeButton("Cancelar", null).show()
     }
 

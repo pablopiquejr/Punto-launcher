@@ -55,6 +55,9 @@ class Config(ctx: Context) {
     var glyph: Boolean
         get() = p.getBoolean("glyph", true)
         set(v) = edit { putBoolean("glyph", v) }
+    var glyphPet: Int
+        get() = p.getInt("glyphPet", 0)
+        set(v) = edit { putInt("glyphPet", v) }
     var glyphToy: Int
         get() = p.getInt("glyphToy", 0)
         set(v) = edit { putInt("glyphToy", v) }
