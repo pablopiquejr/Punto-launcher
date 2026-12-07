@@ -126,8 +126,8 @@ class ScreenshotTest {
         shot(WallpaperMakerActivity::class.java, "30_crear_fondo")
     }
     @Test fun a4b_temas_nuevos() {
-        val ids = listOf("gato", "perro", "ciervo", "pajaros", "peces", "buho", "ballena").map { Generator.id(listOf(it), 21) } +
-            Generator.id(listOf("perro", "montana"), 4) + Generator.id(listOf("ciervo", "naturaleza"), 6) + Generator.id(listOf("ballena", "pajaros"), 3) +
+        val ids = (1..7).map { Generator.id(listOf("animales"), it * 13) } +
+            Generator.id(listOf("animales", "montana"), 4) + Generator.id(listOf("animales", "naturaleza"), 6) + Generator.id(listOf("animales", "mar"), 3) +
             (1..12).map { k -> Generator.id(listOf("videojuegos"), k * 17) } +
             Generator.id(listOf("montana", "ciudad"), 9) + Generator.id(listOf("videojuegos", "espacio"), 10) +
             Generator.id(listOf("naturaleza", "informatica"), 11) + Generator.id(listOf("informatica", "videojuegos"), 12) +

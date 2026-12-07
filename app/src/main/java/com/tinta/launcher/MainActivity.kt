@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             setOnClickListener { viaButton = true; openKeyboard(); render() }
         }
         // flecha con puntos gruesos, como los de ajustes (media cuadrícula entre punto y punto)
-        val prompt = BulbGlyph(this, listOf("#..", ".#.", "..#", ".#.", "#.."), pal.accent).apply { setPadding(0, px(4f), px(12f), px(4f)) }
+        val prompt = BulbGlyph(this, listOf("#.", ".#", "#."), pal.accent, stepFrac = 1f, rFrac = 0.36f).apply { setPadding(0, px(4f), px(12f), px(4f)) }
         query = dots(4f).apply { align = 0; radius = 0.46f; cursorBig = true; setPadding(0, px(3f), 0, px(3f)) }
         val more = BulbDots(this, 3, pal.accent).apply {
             setPadding(px(24f), px(10f), 0, px(10f))

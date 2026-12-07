@@ -1,7 +1,12 @@
-36
-7.29
+37
+7.30
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.30
+- Crear fondo: todos los animales juntos en un tema ANIMALES; cada vez que generas sale uno distinto (gato, shiba, ciervo, pajaros, peces, buho o ballena).
+- Animales aun mas simples y de un solo tono (silueta maciza), se leen mejor en los puntos.
+- La flecha que parpadea abajo a la izquierda usa el mismo tamaño de punto que el fondo y los tres puntos de ajustes.
 
 7.29
 - El texto bajo la mascota/juguete (nombre o resultado) va siempre centrado bajo la matriz, tambien en las disposiciones izquierda y derecha.

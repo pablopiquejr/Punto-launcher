@@ -34,9 +34,12 @@ object Generator {
         Theme("montana", "MONTAÑA"), Theme("ciudad", "CIUDAD"), Theme("naturaleza", "NATURALEZA"),
         Theme("geometrico", "GEOMETRICO"), Theme("amor", "AMOR"),
         Theme("informatica", "INFORMATICA"), Theme("videojuegos", "VIDEOJUEGOS"),
-        Theme("gato", "GATO"), Theme("perro", "PERRO"), Theme("ciervo", "CIERVO"), Theme("pajaros", "PAJAROS"),
-        Theme("peces", "PECES"), Theme("buho", "BUHO"), Theme("ballena", "BALLENA"),
+        Theme("animales", "ANIMALES"),
     )
+
+    /** Animales sueltos de versiones anteriores: ya no se ofrecen (están en ANIMALES), pero los fondos guardados siguen. */
+    val animals = listOf(Theme("gato", "GATO"), Theme("perro", "PERRO"), Theme("ciervo", "CIERVO"), Theme("pajaros", "PAJAROS"),
+        Theme("peces", "PECES"), Theme("buho", "BUHO"), Theme("ballena", "BALLENA"))
 
     /** Temas de paisaje: ocupan la parte de abajo (horizonte); el resto son figuras que flotan encima. */
     private val ground = setOf("mar", "montana", "ciudad", "naturaleza")
@@ -65,7 +68,7 @@ object Generator {
         id.startsWith("foto-") -> "FOTO"
         id.startsWith("vida-") -> "JUEGO DE LA VIDA"
         id.startsWith("gen-") -> id.removePrefix("gen-").substringBeforeLast('-').split('+')
-            .mapNotNull { t -> themes.firstOrNull { it.id == t }?.name }.joinToString(" + ").ifEmpty { "CREADO" }
+            .mapNotNull { t -> (themes + animals).firstOrNull { it.id == t }?.name }.joinToString(" + ").ifEmpty { "CREADO" }
         else -> ""
     }
 
@@ -131,6 +134,8 @@ object Generator {
             "amor" -> love(rnd)
             "informatica" -> computing(rnd)
             "videojuegos" -> games(rnd)
+            // uno al azar cada vez que se genera (la semilla decide cuál)
+            "animales" -> layer(animals[rnd.nextInt(animals.size)].id, rnd, false)
             "gato" -> cat(rnd)
             "perro" -> dog(rnd)
             "ciervo" -> deer(rnd)
@@ -818,11 +823,8 @@ object Generator {
         { u, v, a, _, _, t ->
             var x = (u - cx) / S; val y = (v * a - a * cyK) / S
             if (flip) x = -x
-            if (abs(x) > 1.3f || abs(y) > 1.3f || !inside(x, y, t)) 0f else {
-                val e = 0.03f / S
-                val edge = !inside(x + e, y, t) || !inside(x - e, y, t) || !inside(x, y + e, t) || !inside(x, y - e, t)
-                if (edge) 1f else 0.4f // solo silueta: borde marcado y relleno tenue
-            }
+            // silueta maciza de un solo tono: se lee mejor en la rejilla de puntos
+            if (abs(x) > 1.3f || abs(y) > 1.3f || !inside(x, y, t)) 0f else 1f
         }
 
     private fun blinking(t: Float, every: Float, ph: Float) = ((t + ph) % every) < 0.18f
@@ -842,8 +844,7 @@ object Generator {
             }
             tail || ell(x, y, 0f, 0.38f, 0.45f, 0.52f) || ell(x, y, 0.28f, 0.18f, 0.24f, 0.42f) ||
                 ell(x, y, 0.38f, -0.33f, 0.29f, 0.25f) ||
-                tri(x, y, 0.16f, -0.45f, 0.24f, -0.82f, 0.38f, -0.52f) || tri(x, y, 0.44f, -0.54f, 0.58f, -0.8f, 0.62f, -0.42f) ||
-                cap(x, y, 0.3f, 0.4f, 0.31f, 0.86f, 0.08f) || ell(x, y, 0f, 0.86f, 0.5f, 0.08f)
+                tri(x, y, 0.16f, -0.45f, 0.24f, -0.82f, 0.38f, -0.52f) || tri(x, y, 0.44f, -0.54f, 0.58f, -0.8f, 0.62f, -0.42f)
         })
     }
 
@@ -857,8 +858,7 @@ object Generator {
             val tail = abs(dr - 0.19f) < 0.08f && !(tx > 0.05f && ty > 0f)
             tail || ell(x, y, -0.05f, 0.36f, 0.46f, 0.5f) || ell(x, y, 0.25f, 0.16f, 0.25f, 0.44f) ||
                 ell(x, y, 0.35f, -0.38f, 0.28f, 0.25f) || ell(x, y, 0.62f, -0.29f, 0.17f, 0.11f) ||
-                tri(x, y, 0.16f, -0.52f, 0.22f, -0.86f, 0.37f, -0.6f) || tri(x, y, 0.37f, -0.6f, 0.5f, -0.87f, 0.56f, -0.52f) ||
-                cap(x, y, 0.3f, 0.4f, 0.32f, 0.86f, 0.08f) || ell(x, y, -0.05f, 0.86f, 0.5f, 0.08f)
+                tri(x, y, 0.16f, -0.52f, 0.22f, -0.86f, 0.37f, -0.6f) || tri(x, y, 0.37f, -0.6f, 0.5f, -0.87f, 0.56f, -0.52f)
         })
     }
 
@@ -874,9 +874,8 @@ object Generator {
             val hx = pivX + (x - pivX) * c + (y - pivY) * s
             val hy = pivY - (x - pivX) * s + (y - pivY) * c
             val head = cap(hx, hy, 0.35f, 0.05f, 0.5f, -0.45f, 0.11f) || ell(hx, hy, 0.58f, -0.5f, 0.16f, 0.1f) ||
-                ell(hx, hy, 0.72f, -0.45f, 0.1f, 0.07f) || ell(hx, hy, 0.44f, -0.63f, 0.09f, 0.04f) ||
-                cap(hx, hy, 0.52f, -0.58f, 0.45f, -1.02f, 0.045f) || cap(hx, hy, 0.48f, -0.8f, 0.33f, -0.93f, 0.04f) ||
-                cap(hx, hy, 0.46f, -0.93f, 0.57f, -1.08f, 0.04f) || cap(hx, hy, 0.5f, -0.7f, 0.64f, -0.84f, 0.04f)
+                ell(hx, hy, 0.72f, -0.45f, 0.1f, 0.07f) ||
+                cap(hx, hy, 0.52f, -0.58f, 0.45f, -1.0f, 0.05f) || cap(hx, hy, 0.49f, -0.8f, 0.34f, -0.93f, 0.05f)
             val tailUp = ((t + ph) % 5f) < 0.4f
             head || ell(x, y, 0f, 0.15f, 0.5f, 0.25f) ||
                 cap(x, y, -0.36f, 0.3f, -0.38f, 0.86f, 0.05f) || cap(x, y, -0.22f, 0.3f, -0.18f, 0.86f, 0.05f) ||
@@ -927,15 +926,7 @@ object Generator {
                 val wig = 0.25f * s * sin(t * 6f + ph[i])
                 val body = ell(X, YY, 0f, 0f, s, s * 0.45f)
                 val tail = tri(X, YY, -s * 0.8f, 0f, -s * 1.6f, -s * 0.5f + wig, -s * 1.6f, s * 0.5f + wig)
-                if (body || tail) {
-                    m = maxOf(m, if (body) 0.85f else 0.55f)
-                }
-            }
-            // burbujas que suben
-            val hs = hash(c, 9, seed)
-            if (m == 0f && hs > 0.9f) {
-                val py = a * (1f - ((t * 0.05f + hs * 3f) % 0.6f))
-                if (abs(Y - py) < 0.012f) m = 0.6f
+                if (body || tail) m = 1f
             }
             m
         }
@@ -973,7 +964,7 @@ object Generator {
                     val dyy = top - Y
                     if (dyy < 0f || dyy > h) 0f else {
                         val spread = 0.01f + 0.05f * (dyy / (h + 1e-3f)).pow(2)
-                        if (abs(abs(u - hx) - spread) < 0.012f || abs(u - hx) < 0.008f) 0.8f else 0f
+                        if (abs(abs(u - hx) - spread) < 0.012f || abs(u - hx) < 0.008f) 1f else 0f
                     }
                 }
             }

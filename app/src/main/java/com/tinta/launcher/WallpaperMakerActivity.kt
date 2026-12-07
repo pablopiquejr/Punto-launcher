@@ -46,7 +46,8 @@ class WallpaperMakerActivity : Activity() {
         when {
             pid.startsWith("gen-") -> {
                 val body = pid.removePrefix("gen-")
-                themes = body.substringBeforeLast('-').split('+').filter { t -> Generator.themes.any { it.id == t } }.toMutableList()
+                themes = body.substringBeforeLast('-').split('+').map { t -> if (Generator.animals.any { it.id == t }) "animales" else t }.distinct()
+                    .filter { t -> Generator.themes.any { it.id == t } }.toMutableList()
                     .ifEmpty { mutableListOf("musica") }
                 seed = body.substringAfterLast('-').toIntOrNull() ?: seed
             }
