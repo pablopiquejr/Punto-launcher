@@ -173,7 +173,7 @@ class DotTextView(ctx: Context) : View(ctx) {
     var fitWidth = false
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val n = text.length + if (cursorOn) 1 else 0
+        val n = (if (DotFont.canRender(text)) DotFont.normalize(text).length else text.length) + if (cursorOn) 1 else 0
         if (fitWidth && n > 0 && MeasureSpec.getMode(wSpec) != MeasureSpec.UNSPECIFIED) {
             val avail = MeasureSpec.getSize(wSpec) - paddingLeft - paddingRight
             dotDrawn = minOf(dot, avail / ((DotFont.W + 1) * n - 1f))

@@ -1,7 +1,10 @@
-54
-7.49
+55
+7.50
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.50
+- Los nombres de apps con caracteres raros (espacios especiales o invisibles, comillas y guiones tipográficos, emojis…), como Trade Republic, ya se ven con la letra de puntos. Solo los alfabetos que no tiene la matriz (chino, cirílico…) siguen con letra normal.
 
 7.49
 - Tocar el tiempo o la hora funciona en cualquier Android, no solo en Nothing: detecta la app del tiempo y el reloj de fábrica (Pixel, Samsung, Xiaomi, OPPO, realme, OnePlus, vivo, Huawei, Honor, Motorola…) o la busca por su nombre. Si el móvil no trae app del tiempo, abre la previsión en el buscador. Sigues pudiendo elegir otra en Ajustes.

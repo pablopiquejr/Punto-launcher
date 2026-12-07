@@ -158,15 +158,43 @@ object DotFont {
 
     fun glyph(c: Char): BooleanArray = glyphs[c] ?: glyphs[' ']!!
 
-    /** Mayúsculas, sin tildes; ñ → N, etc. */
-    fun normalize(s: String): String =
-        Normalizer.normalize(s.replace('ñ', 'Ñ'), Normalizer.Form.NFC).let { pre ->
+    private val INVISIBLE = Regex("[\\p{Cf}\\p{Cc}&&[^\\n]]") // marcas de dirección, espacios de ancho cero, guion blando…
+    private val SPACES = Regex("[\\p{Zs}\\t\\u2028\\u2029]")    // espacio duro, fino, de cifra… → espacio normal
+    private val TYPO = mapOf(
+        '‘' to '\'', '’' to '\'', '‚' to '\'', '′' to '\'', '´' to '\'',
+        '“' to '"', '”' to '"', '„' to '"', '″' to '"', '«' to '"', '»' to '"',
+        '‐' to '-', '‑' to '-', '‒' to '-', '–' to '-', '—' to '-', '―' to '-', '−' to '-',
+        '·' to '.', '•' to '.', '∙' to '.', '⁄' to '/', '∕' to '/', '×' to 'X',
+    )
+
+    /**
+     * Mayúsculas, sin tildes (conservando la Ñ). Antes limpia lo que algunas apps meten en su nombre
+     * y la matriz no sabe dibujar: caracteres invisibles, espacios especiales, comillas y guiones
+     * tipográficos, ligaduras (ﬁ → FI)… Los símbolos sueltos que no tienen dibujo (emojis, flechas…)
+     * se quitan, para que un solo símbolo no obligue a escribir el nombre entero con letra normal.
+     */
+    fun normalize(s: String): String {
+        val clean = s.replace(INVISIBLE, "").replace(SPACES, " ").map { TYPO[it] ?: it }.joinToString("")
+        val up0 = Normalizer.normalize(clean.replace('ñ', 'Ñ'), Normalizer.Form.NFC).let { pre ->
             // quitamos tildes pero conservamos la Ñ
             pre.split('Ñ').joinToString("Ñ") { Normalizer.normalize(it, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "") }
         }.uppercase()
+        // lo que no tiene dibujo se intenta descomponer: ligaduras (ﬁ → FI), letras de ancho completo…
+        val up = if (up0.all { glyphs.containsKey(it) }) up0 else buildString {
+            for (c in up0) {
+                if (glyphs.containsKey(c)) { append(c); continue }
+                val k = Normalizer.normalize(c.toString(), Normalizer.Form.NFKD).replace(Regex("\\p{Mn}+"), "").uppercase()
+                append(if (k.isNotEmpty() && k.all { glyphs.containsKey(it) }) k else c.toString())
+            }
+        }
+        if (up.all { glyphs.containsKey(it) }) return up
+        // símbolos sin dibujo fuera (las letras de otros alfabetos se quedan: entonces se usa texto normal)
+        val kept = up.filter { glyphs.containsKey(it) || Character.isLetterOrDigit(it) || it == '\n' }
+        return kept.replace(Regex(" {2,}"), " ").trim()
+    }
 
     /** ¿Se puede dibujar entero con la matriz? (si no, p. ej. nombres en otros alfabetos, se usa texto normal) */
-    fun canRender(s: String) = normalize(s).all { glyphs.containsKey(it) }
+    fun canRender(s: String) = normalize(s).let { n -> n.isNotEmpty() && n.all { glyphs.containsKey(it) || it == '\n' } } || s.isEmpty()
 
     /** ¿Se puede dibujar tal cual, respetando minúsculas? */
     fun canRenderExact(s: String) = s.all { glyphs.containsKey(it) }
