@@ -229,7 +229,9 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             if (hypot(x - m.c, y - m.c) > R - 0.2f) continue // matriz redonda
             val l = m.v[y * N + x]
             // solo blanco y negro, como la matriz de los Nothing: niveles de gris y nada de color
-            paint.color = if (l > 0f) blend(ghost, fg, 0.1f + 0.9f * l.coerceAtMost(1f).pow(1.4f)) else ghost
+            // la mascota usa la escala de grises de su primera versión (más luminosa y suave)
+            paint.color = if (l <= 0f) ghost else if (toy == 10) blend(ghost, fg, 0.25f + 0.75f * l.coerceAtMost(1f))
+                else blend(ghost, fg, 0.1f + 0.9f * l.coerceAtMost(1f).pow(1.4f))
             val cx = x0 + x * p + p / 2; val cy = y0 + y * p + p / 2
             c.drawCircle(cx, cy, r, paint)
             if (shown && l > 0f) LedGrid.claim(loc[0] + cx, loc[1] + cy, r, claimed, vis)
@@ -587,74 +589,74 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
                 else -> { tmp.fl(cx - 1.6f, cy, cx + 1.6f, cy, l); tmp.fe(cx, cy + 0.9f, 1f, 0.6f, l) }
             }
         }
-        var mx = 12f; var my = 18f; var ml = 1f; var outline = true
+        // diseños de la primera versión: caras rellenas con ojos y rasgos en contraste
+        var mx = 12f; var my = 18f; var ml = 1f; val outline = false
         when (pet) {
-            0 -> { // shiba inu: como al principio (relleno, cara blanca, ojos oscuros)
-                outline = false
-                tmp.ft(if (twitch) 5f else 4f, 2f, 3f, 11f, 10f, 7f, 0.7f); tmp.ft(20f, 2f, 21f, 11f, 14f, 7f, 0.7f)
-                tmp.ft(5f, 4.5f, 4.5f, 9f, 8f, 7.2f, 0.35f); tmp.ft(19f, 4.5f, 19.5f, 9f, 16f, 7.2f, 0.35f)
-                tmp.fe(12f, 13.5f, 9f, 8f, 0.7f)
+            0 -> { // shiba inu: orejas de punta, cejas y hocico blancos, lengua fuera a ratos
+                tmp.ft(if (twitch) 5f else 4f, 2f, 3f, 11f, 10f, 7f, 0.55f); tmp.ft(20f, 2f, 21f, 11f, 14f, 7f, 0.55f)
+                tmp.ft(5f, 4.5f, 4.5f, 9f, 8f, 7.2f, 0.25f); tmp.ft(19f, 4.5f, 19.5f, 9f, 16f, 7.2f, 0.25f)
+                tmp.fe(12f, 13.5f, 9f, 8f, 0.55f)
                 tmp.fe(12f, 17.5f, 5.5f, 4f, 1f); tmp.fe(6.5f, 15.5f, 2.5f, 2f, 1f); tmp.fe(17.5f, 15.5f, 2.5f, 2f, 1f)
                 tmp.fe(8.5f, 9.2f, 1.1f, 0.7f, 1f); tmp.fe(15.5f, 9.2f, 1.1f, 0.7f, 1f)
-                eye(8.5f, 12f, eL, 0f, 1.4f); eye(15.5f, 12f, eR, 0f, 1.4f)
+                eye(8.5f, 12f, eL, 0f, 1.6f); eye(15.5f, 12f, eR, 0f, 1.6f)
                 tmp.fe(12f, 15.3f, 1.6f, 1.1f, 0f)
                 tmp.put(12, 16, 0f); tmp.put(11, 17, 0f); tmp.put(13, 17, 0f)
-                if (mood in intArrayOf(1, 7, 10) || (mood == 0 && (now() % 6000) < 2500)) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.45f)
+                if (mood in intArrayOf(1, 7, 10) || (mood == 0 && (now() % 6000) < 2500)) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.35f)
                 mx = 12f; my = 18.5f; ml = 0f
             }
-            1 -> { // gato
-                tmp.ft(3f, if (twitch) 2f else 1f, 3f, 11f, 10f, 6f, 0.3f); tmp.ft(21f, 1f, 21f, 11f, 14f, 6f, 0.3f)
-                tmp.ft(4f, 3.5f, 4f, 9f, 8f, 6.2f, 0.12f); tmp.ft(20f, 3.5f, 20f, 9f, 16f, 6.2f, 0.12f)
-                tmp.fe(12f, 14f, 9.5f, 7.5f, 0.3f)
-                tmp.fl(12f, 7f, 12f, 9.5f, 0.6f); tmp.fl(10f, 7.5f, 10f, 9.5f, 0.6f); tmp.fl(14f, 7.5f, 14f, 9.5f, 0.6f)
+            1 -> { // gato: orejas altas, rayas en la frente, ojos grandes con pupila y bigotes
+                tmp.ft(3f, if (twitch) 2f else 1f, 3f, 11f, 10f, 6f, 0.5f); tmp.ft(21f, 1f, 21f, 11f, 14f, 6f, 0.5f)
+                tmp.ft(4f, 3.5f, 4f, 9f, 8f, 6.2f, 0.2f); tmp.ft(20f, 3.5f, 20f, 9f, 16f, 6.2f, 0.2f)
+                tmp.fe(12f, 14f, 9.5f, 7.5f, 0.5f)
+                tmp.fl(12f, 7f, 12f, 9.5f, 0.2f); tmp.fl(10f, 7.5f, 10f, 9.5f, 0.2f); tmp.fl(14f, 7.5f, 14f, 9.5f, 0.2f)
                 eye(8.5f, 12.5f, eL, 1f, cat = true); eye(15.5f, 12.5f, eR, 1f, cat = true)
                 tmp.ft(10.8f, 15.4f, 13.2f, 15.4f, 12f, 16.7f, 1f)
-                tmp.fl(12f, 16.7f, 10.8f, 17.6f, 0.8f, 0.4f); tmp.fl(12f, 16.7f, 13.2f, 17.6f, 0.8f, 0.4f)
+                tmp.fl(12f, 16.7f, 10.8f, 17.6f, 0.15f, 0.4f); tmp.fl(12f, 16.7f, 13.2f, 17.6f, 0.15f, 0.4f)
                 tmp.fl(7f, 16f, 1f, 15f, 0.8f, 0.4f); tmp.fl(7f, 17f, 1f, 18.5f, 0.8f, 0.4f)
                 tmp.fl(17f, 16f, 23f, 15f, 0.8f, 0.4f); tmp.fl(17f, 17f, 23f, 18.5f, 0.8f, 0.4f)
-                mx = 12f; my = 18.6f
+                mx = 12f; my = 18.6f; ml = 1f
             }
-            2 -> { // conejo
+            2 -> { // conejo: orejas largas (una se mueve a ratos), mofletes blancos y dientes
                 val rx = if (twitch) 16f else 15f
-                tmp.fe(9f, 6.5f, 1.9f, 6f, 0.3f); tmp.fe(rx, 6.5f, 1.9f, 6f, 0.3f)
-                tmp.fe(9f, 6.5f, 0.8f, 4.5f, 0.12f); tmp.fe(rx, 6.5f, 0.8f, 4.5f, 0.12f)
-                tmp.fe(12f, 16f, 8f, 6.5f, 0.3f)
-                tmp.fe(9f, 19f, 2.5f, 1.8f, 0.55f); tmp.fe(15f, 19f, 2.5f, 1.8f, 0.55f)
-                eye(8.5f, 15f, eL, 1f, 1.1f); eye(15.5f, 15f, eR, 1f, 1.1f)
+                tmp.fe(9f, 6.5f, 1.9f, 6f, 0.6f); tmp.fe(rx, 6.5f, 1.9f, 6f, 0.6f)
+                tmp.fe(9f, 6.5f, 0.8f, 4.5f, 0.25f); tmp.fe(rx, 6.5f, 0.8f, 4.5f, 0.25f)
+                tmp.fe(12f, 16f, 8f, 6.5f, 0.6f)
+                tmp.fe(9f, 19f, 2.5f, 1.8f, 1f); tmp.fe(15f, 19f, 2.5f, 1.8f, 1f)
+                eye(8.5f, 15f, eL, 0f, 1.4f); eye(15.5f, 15f, eR, 0f, 1.4f)
                 tmp.ft(11f, 17.2f, 13f, 17.2f, 12f, 18.3f, 1f)
-                tmp.put(12, 19, 0.8f); tmp.put(12, 20, 1f); tmp.put(12, 21, 1f)
-                mx = 12f; my = 20.5f
+                tmp.put(12, 19, 0f); tmp.put(12, 20, 1f); tmp.put(12, 21, 1f)
+                mx = 12f; my = 20.5f; ml = 0f
             }
-            3 -> { // pollito
+            3 -> { // pollito: cuerpo redondo, alas que aletean, pico y patitas
                 val flap = if (mood == 1 || mood == 7 || mood == 3) (2f * sin(nowS * 18f)) else 0f
-                tmp.fl(12f, 5f, 11f, 2f, 0.6f); tmp.fl(12f, 5f, 13.5f, 2.5f, 0.6f)
-                tmp.fe(3.5f, 15f + flap, 2f, 3.5f, 0.2f); tmp.fe(20.5f, 15f + flap, 2f, 3.5f, 0.2f)
-                tmp.fe(12f, 13.5f, 8.5f, 8.5f, 0.3f)
-                tmp.fe(12f, 17.5f, 5f, 3.5f, 0.45f)
-                eye(9f, 11f, eL, 1f, 1.1f); eye(15f, 11f, eR, 1f, 1.1f)
-                tmp.fe(6.5f, 13.5f, 1.2f, 0.8f, 0.6f); tmp.fe(17.5f, 13.5f, 1.2f, 0.8f, 0.6f)
+                tmp.fl(12f, 5f, 11f, 2f, 0.55f); tmp.fl(12f, 5f, 13.5f, 2.5f, 0.55f)
+                tmp.fe(3.5f, 15f + flap, 2f, 3.5f, 0.4f); tmp.fe(20.5f, 15f + flap, 2f, 3.5f, 0.4f)
+                tmp.fe(12f, 13.5f, 8.5f, 8.5f, 0.55f)
+                tmp.fe(12f, 17.5f, 5f, 3.5f, 0.8f)
+                eye(9f, 11f, eL, 0f, 1.4f); eye(15f, 11f, eR, 0f, 1.4f)
+                tmp.fe(6.5f, 13.5f, 1.2f, 0.8f, 0.85f); tmp.fe(17.5f, 13.5f, 1.2f, 0.8f, 0.85f)
                 tmp.ft(10.5f, 13f, 13.5f, 13f, 12f, 15.5f, 1f)
-                tmp.fl(10f, 22f, 10f, 23.5f, 0.8f, 0.4f); tmp.fl(14f, 22f, 14f, 23.5f, 0.8f, 0.4f)
-                mx = 12f; my = 16.5f
+                tmp.fl(10f, 22f, 10f, 23.5f, 1f, 0.4f); tmp.fl(14f, 22f, 14f, 23.5f, 1f, 0.4f)
+                mx = 12f; my = 17f; ml = 0f
             }
-            4 -> { // panda
-                tmp.fe(5f, 5f, 3f, 3f, 0.85f); tmp.fe(19f, if (twitch) 4f else 5f, 3f, 3f, 0.85f)
-                tmp.fe(12f, 13.5f, 9.5f, 8.5f, 0.2f)
-                tmp.fe(8f, 12.5f, 2.6f, 3.2f, 0.85f); tmp.fe(16f, 12.5f, 2.6f, 3.2f, 0.85f)
-                eye(8.2f, 12f, eL, 0f, 0.9f); eye(15.8f, 12f, eR, 0f, 0.9f)
-                tmp.fe(12f, 16.5f, 1.8f, 1.2f, 0.85f)
-                tmp.fl(12f, 17.5f, 12f, 18.5f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 10.5f, 19.3f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 13.5f, 19.3f, 0.85f, 0.4f)
-                mx = 12f; my = 19.5f; ml = 0.85f
+            4 -> { // panda: cara blanca, orejas y manchas de los ojos oscuras
+                tmp.fe(5f, 5f, 3f, 3f, 0.35f); tmp.fe(19f, if (twitch) 4f else 5f, 3f, 3f, 0.35f)
+                tmp.fe(12f, 13.5f, 9.5f, 8.5f, 1f)
+                tmp.fe(8f, 12.5f, 2.6f, 3.2f, 0.3f); tmp.fe(16f, 12.5f, 2.6f, 3.2f, 0.3f)
+                eye(8.2f, 12f, eL, 1f, 0.95f); eye(15.8f, 12f, eR, 1f, 0.95f)
+                tmp.fe(12f, 16.5f, 1.8f, 1.2f, 0.3f)
+                tmp.fl(12f, 17.5f, 12f, 18.5f, 0.3f, 0.4f); tmp.fl(12f, 18.5f, 10.5f, 19.3f, 0.3f, 0.4f); tmp.fl(12f, 18.5f, 13.5f, 19.3f, 0.3f, 0.4f)
+                mx = 12f; my = 19.5f; ml = 0.3f
             }
-            else -> { // pingüino
+            else -> { // pingüino: cabeza oscura, cara blanca, pico y aletas que saludan
                 val wave = if (mood == 1 || mood == 7) 2f * sin(nowS * 14f) else 0f
-                tmp.fe(2.5f, 17f + wave, 1.5f, 4f, 0.55f); tmp.fe(21.5f, 17f - wave, 1.5f, 4f, 0.55f)
-                tmp.fe(12f, 13.5f, 9.5f, 9.5f, 0.55f)
-                tmp.fe(9f, 13f, 4f, 5f, 0.15f); tmp.fe(15f, 13f, 4f, 5f, 0.15f); tmp.fe(12f, 16.5f, 5.5f, 4.5f, 0.15f)
-                eye(9.5f, 12f, eL, 1f, 1.1f); eye(14.5f, 12f, eR, 1f, 1.1f)
-                tmp.fe(7f, 15f, 1.2f, 0.8f, 0.5f); tmp.fe(17f, 15f, 1.2f, 0.8f, 0.5f)
-                tmp.ft(10.5f, 14.3f, 13.5f, 14.3f, 12f, 16.8f, 1f)
-                mx = 12f; my = 18f
+                tmp.fe(2.5f, 17f + wave, 1.5f, 4f, 0.35f); tmp.fe(21.5f, 17f - wave, 1.5f, 4f, 0.35f)
+                tmp.fe(12f, 13.5f, 9.5f, 9.5f, 0.35f)
+                tmp.fe(9f, 13f, 4f, 5f, 1f); tmp.fe(15f, 13f, 4f, 5f, 1f); tmp.fe(12f, 16.5f, 5.5f, 4.5f, 1f)
+                eye(9.5f, 12f, eL, 0f, 1.3f); eye(14.5f, 12f, eR, 0f, 1.3f)
+                tmp.fe(7f, 15f, 1.2f, 0.8f, 0.6f); tmp.fe(17f, 15f, 1.2f, 0.8f, 0.6f)
+                tmp.ft(10.5f, 14.3f, 13.5f, 14.3f, 12f, 16.8f, 0.6f)
+                mx = 12f; my = 18.3f; ml = 0f
             }
         }
         // boca según la emoción

@@ -177,9 +177,9 @@ class ScreenshotTest {
         GlyphView.hourForTests = 12
         val cw = 300; val ch = 330
         val moods = 11
-        val out = Bitmap.createBitmap(cw * moods, ch * 2, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(cw * moods, ch * 6, Bitmap.Config.ARGB_8888)
         val c = Canvas(out); c.drawColor(0xFF000000.toInt())
-        for (p in 0 until 2) for (k in 0 until moods) {
+        for (p in 0 until 6) for (k in 0 until moods) {
             val v = GlyphView(ctx).apply { toy = 10; pet = p; align = 1; soundMode = 0 }
             val f = GlyphView::class.java.getDeclaredField("petMood").apply { isAccessible = true }
             when (k) {
