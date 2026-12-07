@@ -131,11 +131,7 @@ class BlockerSettingsActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33 && !(usage && overlay)) {
             // Android bloquea estos permisos en apps instaladas desde un APK hasta permitir los «ajustes restringidos»
-            row("¿SALE GRIS O NO TE DEJA?", "PERMITIR AJUSTES RESTRINGIDOS >", accent = true) {
-                android.widget.Toast.makeText(this, "Toca ⋮ arriba a la derecha › «Permitir ajustes restringidos». Luego vuelve aquí y activa los permisos.",
-                    android.widget.Toast.LENGTH_LONG).show()
-                open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            }
+            row("¿SALE GRIS O NO TE DEJA?", "SOLUCIONARLO >", accent = true) { restrictedHelp() }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             val notif = Blocker.hasNotifications(this)
@@ -180,6 +176,29 @@ class BlockerSettingsActivity : Activity() {
         try { startActivity(i) } catch (_: Exception) {
             try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) { }
         }
+    }
+
+    private fun restrictedHelp() {
+        val opts = arrayOf(
+            "1 · Reinstalar Punto desde Punto (recomendado)",
+            "2 · Permitir ajustes restringidos (⋮ en la ficha de Punto)")
+        Dialogs.builder(this, pal.isLight).setTitle("Android bloquea el permiso")
+            .setMessage("Pasa porque Punto se instaló desde un archivo APK. Si Punto se reinstala a sí mismo " +
+                "(misma versión, se conservan tus ajustes), Android lo trata como instalado desde una tienda y deja " +
+                "activar los permisos. Tienes que permitir que Punto instale apps cuando te lo pida.")
+            .setItems(opts) { _, w ->
+                if (w == 0) {
+                    if (!Updater.canInstall(this)) {
+                        android.widget.Toast.makeText(this, "Permite a Punto instalar apps, vuelve y pulsa otra vez", android.widget.Toast.LENGTH_LONG).show()
+                        Updater.openInstallPermission(this)
+                    } else Updater.check(this, manual = true, force = true)
+                } else {
+                    android.widget.Toast.makeText(this, "Toca ⋮ arriba a la derecha › «Permitir ajustes restringidos». Luego vuelve y activa los permisos.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                    open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun section(t: String) {

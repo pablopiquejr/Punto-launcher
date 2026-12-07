@@ -117,7 +117,12 @@ object Updater {
     }
 
     /** Comprueba y, si hay versión nueva, la descarga e instala. [manual] = avisar de todo con mensajes. */
-    fun check(ctx: Context, manual: Boolean, done: (() -> Unit)? = null) {
+    /**
+     * [force]: instalar aunque sea la misma versión. Sirve para que Punto pase a estar "instalado por Punto"
+     * (instalador de sesión, como una tienda) y Android deje de tratarlo como APK suelto: así permite
+     * activar los ajustes restringidos (acceso a uso, mostrar encima…).
+     */
+    fun check(ctx: Context, manual: Boolean, force: Boolean = false, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         val main = Handler(Looper.getMainLooper())
         fun say(s: String) { if (manual) main.post { Toast.makeText(app, s, Toast.LENGTH_LONG).show() } }
@@ -139,10 +144,10 @@ object Updater {
                 val url = base(repo) + "punto.apk?v=$code"
                 val mine = currentCode(app)
                 when {
-                    code <= mine -> { setStatus(app, "AL DIA · VERSION ${BuildConfig.VERSION_NAME}"); say("Ya tienes la última versión") }
+                    code < mine || (code == mine && !force) -> { setStatus(app, "AL DIA · VERSION ${BuildConfig.VERSION_NAME}"); say("Ya tienes la última versión") }
                     else -> {
                         setStatus(app, "DESCARGANDO VERSION $name")
-                        say("Descargando la versión $name…")
+                        say(if (code == mine) "Reinstalando Punto $name…" else "Descargando la versión $name…")
                         val apk = File(app.cacheDir, "punto-update.apk")
                         download(url, apk)
                         setStatus(app, "INSTALANDO VERSION $name")
