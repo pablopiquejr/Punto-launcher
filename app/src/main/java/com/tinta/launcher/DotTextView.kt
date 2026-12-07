@@ -156,8 +156,8 @@ class DotTextView(ctx: Context) : View(ctx) {
 
     private var dotDrawn = 6f
     private val charW get() = (DotFont.W + 1) * dotDrawn
-    /** Caracteres con celda más estrecha (ahora ninguno: los dos puntos van centrados en su celda de 5). */
-    @Suppress("UNUSED_PARAMETER") private fun narrow(ch: Char) = false
+    /** Los dos puntos van en una celda estrecha de 3 columnas (las 3 centrales de su dibujo), con fondo también de 3. */
+    private fun narrow(ch: Char) = ch == ':'
     private fun narrowCount(t: CharSequence) = t.count { narrow(it) }
 
     /** 0 izquierda, 1 centro, 2 derecha */
@@ -180,7 +180,7 @@ class DotTextView(ctx: Context) : View(ctx) {
             if (grid) dotDrawn = LedGrid.snap(dotDrawn, floor = true)
         } else dotDrawn = if (grid) LedGrid.snap(dot) else dot
         val dot = dotDrawn
-        val wantW = (n * charW - narrowCount(text) * dot + paddingLeft + paddingRight).toInt()
+        val wantW = (n * charW - narrowCount(text) * 2 * dot + paddingLeft + paddingRight).toInt()
         val wantH = (DotFont.H * dot + paddingTop + paddingBottom).toInt()
         setMeasuredDimension(resolveSize(wantW, wSpec), resolveSize(wantH, hSpec))
     }
@@ -207,7 +207,7 @@ class DotTextView(ctx: Context) : View(ctx) {
 
         val r = dot * radius
         val chars = s.length + reserve
-        val textW = chars * charW - dot - narrowCount(s) * dot
+        val textW = chars * charW - dot - narrowCount(s) * 2 * dot
         var x0 = startX(textW)
         val claiming = grid && LedGrid.active && getGlobalVisibleRect(vis)
         claimed.clear()
@@ -224,14 +224,17 @@ class DotTextView(ctx: Context) : View(ctx) {
         s.forEachIndexed { i, ch ->
             val g = DotFont.glyph(ch)
             val on = if (i in accentChars) accent else color
-            val cols = if (narrow(ch)) DotFont.W - 1 else DotFont.W
-            for (row in 0 until DotFont.H) for (col in 0 until cols) {
+            val nar = narrow(ch)
+            val first = if (nar) 1 else 0
+            val last = if (nar) DotFont.W - 2 else DotFont.W - 1
+            for (row in 0 until DotFont.H) for (col in first..last) {
                 val lit = g[row * DotFont.W + col]
                 if (lit) paint.color = on else paint.color = ghost ?: continue
-                c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
-                if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
+                val cx = x0 + (col - first) * dot + dot / 2
+                c.drawCircle(cx, top + row * dot + dot / 2, r, paint)
+                if (claiming) LedGrid.claim(loc[0] + cx, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
             }
-            x0 += if (narrow(ch)) charW - dot else charW
+            x0 += if (nar) charW - 2 * dot else charW
         }
         if (cursorOn && cursorBig && grid && LedGrid.active) {
             // cursor grande: con las mismas bombillas que el fondo (y que los tres puntos de ajustes)

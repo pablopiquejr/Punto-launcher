@@ -1,7 +1,10 @@
-44
-7.37
+45
+7.38
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.38
+- Dos puntos de la hora en celda estrecha: linea fina en el centro de un hueco de 3 columnas (el fondo de puntos apagados tambien de 3). La hora queda mas compacta y centrada.
 
 7.37
 - Hora centrada en la cuadricula: vuelve la columna de los dos puntos y estos son una linea fina (1 de ancho, 2 de alto) justo en el centro.
