@@ -114,7 +114,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     private val N = 25
     private val m = Mat(N)
     private val d = ctx.resources.displayMetrics.density
-    private val pitch get() = LedGrid.snap(3f * d)
+    // un tercio de la cuadrícula (4 dp): más grande que antes y cada tres puntos cae en un LED del fondo
+    private val pitch get() = if (LedGrid.active) LedGrid.pitch / 3f else 4f * d
     private val labelDot get() = LedGrid.snap(1.6f * d)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val loc = IntArray(2)
@@ -586,7 +587,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
                      }
                 1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
                 2 -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
-                3 -> tmp.fill(if (l > 0.5f) 1f else 0f) { x, y ->
+                3 -> tmp.fill(1f) { x, y -> // corazón relleno y brillante (oscuro daba miedo)
                     val X = (x - cx) / 1.7f; val Y = -(y - cy) / 1.7f; val q = X * X + Y * Y - 1f; q * q * q - X * X * Y * Y * Y <= 0f }
                 4 -> { tmp.fill(l) { x, y -> abs(hypot(x - cx, y - cy) - 1.9f) <= 0.55f }; tmp.put(Math.round(cx), Math.round(cy), l) }
                 5 -> { tmp.fl(cx - 1.4f, cy - 1.4f, cx + 1.4f, cy + 1.4f, l, 0.45f); tmp.fl(cx - 1.4f, cy + 1.4f, cx + 1.4f, cy - 1.4f, l, 0.45f) }

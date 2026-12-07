@@ -1,7 +1,15 @@
-34
-7.27
+35
+7.28
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.28
+- Ojos de corazon (emocion "te quiero") rellenos y brillantes en todas las mascotas: ya no dan miedo.
+- Mantener pulsado un hueco vacio de inicio abre los ajustes (antes no funcionaba porque la lista se quedaba el toque).
+- Ajustes > Boton de ajustes en inicio: quita los tres puntos y entras solo manteniendo pulsado.
+- Mascota/juguetes de puntos mas grandes (puntos de 4 dp).
+- Disposicion centrada: mascota y tiempo uno al lado del otro debajo de la hora, antes de los accesos; si solo hay uno, centrado.
+- Disposicion izquierda/derecha: mascota arriba y tiempo debajo, en vertical en el lado vacio.
 
 7.27
 - Ojos del shiba (y del conejo, pollito y pinguino) con un puntito de brillo dentro: ya no dan miedo al abrirlos.

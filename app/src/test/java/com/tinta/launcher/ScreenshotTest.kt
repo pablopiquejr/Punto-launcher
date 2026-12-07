@@ -70,6 +70,19 @@ class ScreenshotTest {
         else -> null
     }
 
+    @Test fun a10_mascota_disposiciones() {
+        GlyphView.hourForTests = 12
+        for ((al, n) in listOf(0 to "izq", 1 to "centro", 2 to "der")) for (wx in listOf(0, -1)) {
+            prefs("negro/rejilla", align = al, weatherCode = wx)
+            RuntimeEnvironment.getApplication().getSharedPreferences("tinta", 0).edit().putInt("glyphToy", 10).commit()
+            shot(MainActivity::class.java, "40_mascota_${n}${if (wx < 0) "_sin_tiempo" else ""}") { act ->
+                val inp = MainActivity::class.java.getDeclaredField("input").apply { isAccessible = true }.get(act) as View
+                inp.isFocusable = false; inp.clearFocus()
+                MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(act)
+            }
+        }
+        GlyphView.hourForTests = null
+    }
     @Test fun a_inicio() { prefs("negro/rejilla"); shot(MainActivity::class.java, "01_negro_rejilla") }
     @Test fun a2_actualizacion() {
         prefs("negro/rejilla")

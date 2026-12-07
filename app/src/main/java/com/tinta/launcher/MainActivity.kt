@@ -343,15 +343,32 @@ class MainActivity : Activity() {
         }
         val middle = FrameLayout(this)
         middle.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        middle.addView(weather, FrameLayout.LayoutParams(-2, -2).apply {
-            gravity = android.view.Gravity.BOTTOM or when (cfg.align) {
-                0 -> android.view.Gravity.END; 2 -> android.view.Gravity.START; else -> android.view.Gravity.CENTER_HORIZONTAL
+        // Mascota/juguetes y tiempo:
+        //  - centrado: uno al lado del otro bajo la hora, antes de los accesos (si solo hay uno, centrado)
+        //  - izquierda/derecha: en vertical en el lado vacío, la mascota siempre arriba
+        if (cfg.align == 1) {
+            glyph.align = 1; weather.align = 1
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
+                setPadding(0, px(22f), 0, 0)
             }
-            bottomMargin = px(16f)
-        })
-        middle.addView(glyph, FrameLayout.LayoutParams(-2, -2).apply {
-            gravity = android.view.Gravity.TOP or if (cfg.align == 2) android.view.Gravity.START else android.view.Gravity.END
-        })
+            row.addView(glyph, LinearLayout.LayoutParams(-2, -2))
+            row.addView(weather, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(18f) })
+            col.addView(row, col.indexOfChild(listLabel), full())
+        } else {
+            val end = cfg.align == 0
+            glyph.align = if (end) 2 else 0; weather.align = if (end) 2 else 0
+            val side = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = if (end) Gravity.END else Gravity.START
+            }
+            side.addView(glyph, LinearLayout.LayoutParams(-2, -2))
+            side.addView(weather, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(18f) })
+            middle.addView(side, FrameLayout.LayoutParams(-2, -2).apply {
+                gravity = Gravity.TOP or if (end) Gravity.END else Gravity.START
+            })
+        }
         col.addView(middle, LinearLayout.LayoutParams(-1, 0, 1f))
         col.addView(sep, LinearLayout.LayoutParams(-1, px(1f)))
         col.addView(bar, full())
@@ -733,7 +750,56 @@ class MainActivity : Activity() {
             // tocar cualquier hueco abre el buscador (sin el filtro de orden, que solo sale con ">")
         root.setOnClickListener { openKeyboard(); render() }
         // mantener pulsado el fondo abre los ajustes
-        root.setOnLongClickListener { if (dragRow == null) { it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); openSettings() }; true }
+        // mantener pulsado un hueco vacío abre los ajustes: se detecta en dispatchTouchEvent, porque la
+        // lista de apps (ScrollView) se queda con los toques y el fondo nunca los recibía
+    }
+
+    // ---------- mantener pulsado en un hueco vacío → ajustes
+    private var lpX = 0f; private var lpY = 0f; private var lpFired = false
+    private val longPress = Runnable {
+        if (dragRow == null && !isFinishing) {
+            lpFired = true
+            root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            openSettings()
+        }
+    }
+
+    /** ¿Hay algo que se pueda tocar (app, botón, mascota…) bajo el punto de pantalla (x, y)? */
+    private fun touchableAt(v: View, x: Float, y: Float): Boolean {
+        if (v.visibility != View.VISIBLE) return false
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        if (x < loc[0] || y < loc[1] || x >= loc[0] + v.width || y >= loc[1] + v.height) return false
+        if (v !== root && v !== scroll && (v.isClickable || v.isLongClickable)) return true
+        if (v is android.view.ViewGroup) for (i in v.childCount - 1 downTo 0) if (touchableAt(v.getChildAt(i), x, y)) return true
+        return false
+    }
+
+    /** Devuelve true si el gesto ya abrió los ajustes (y hay que tragarse el resto). */
+    private fun watchLongPress(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lpFired = false
+                handler.removeCallbacks(longPress)
+                if (::root.isInitialized && !touchableAt(root, ev.rawX, ev.rawY)) {
+                    lpX = ev.rawX; lpY = ev.rawY
+                    handler.postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (kotlin.math.hypot(ev.rawX - lpX, ev.rawY - lpY) > android.view.ViewConfiguration.get(this).scaledTouchSlop)
+                    handler.removeCallbacks(longPress)
+            MotionEvent.ACTION_POINTER_DOWN -> handler.removeCallbacks(longPress)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPress)
+                if (lpFired) {
+                    lpFired = false
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel); cancel.recycle()
+                    return true
+                }
+            }
+        }
+        return lpFired
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -749,6 +815,7 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (watchLongPress(ev)) return true
         val fling = detector?.onTouchEvent(ev) == true && ev.action == MotionEvent.ACTION_UP
         if (fling) {
             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }

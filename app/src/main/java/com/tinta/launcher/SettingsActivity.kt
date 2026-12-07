@@ -125,7 +125,7 @@ class SettingsActivity : Activity() {
             pick("Sonido de la mascota", listOf("Nunca", "Al tocarla", "Al tocarla y al saludarte al desbloquear"), cfg.petSound) { cfg.petSound = it }
         }
         row("BOTON DE AJUSTES EN INICIO", if (cfg.hideSettingsButton) "NO" else "SI",
-            info = "Los tres puntos rojos de abajo. Si los quitas, entras a ajustes manteniendo pulsado el fondo de pantalla (funciona siempre).") {
+            info = "Los tres puntos rojos de abajo. Si los quitas, la única forma de entrar a ajustes es mantener pulsado un hueco vacío de la pantalla de inicio (funciona siempre, también con los puntos puestos).") {
             cfg.hideSettingsButton = !cfg.hideSettingsButton; build()
         }
         row("FONDO ANIMADO", if (cfg.animate) "SI" else "NO", info = "El dibujo del fondo se mueve despacio. Gasta algo más de batería.") {
