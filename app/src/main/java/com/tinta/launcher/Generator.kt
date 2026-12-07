@@ -33,7 +33,11 @@ object Generator {
         Theme("musica", "MUSICA"), Theme("espacio", "ESPACIO"), Theme("mar", "MAR"),
         Theme("montana", "MONTAÑA"), Theme("ciudad", "CIUDAD"), Theme("naturaleza", "NATURALEZA"),
         Theme("geometrico", "GEOMETRICO"), Theme("amor", "AMOR"),
+        Theme("informatica", "INFORMATICA"), Theme("videojuegos", "VIDEOJUEGOS"),
     )
+
+    /** Temas de paisaje: ocupan la parte de abajo (horizonte); el resto son figuras que flotan encima. */
+    private val ground = setOf("mar", "montana", "ciudad", "naturaleza")
 
     private val cache = HashMap<String, Pattern>()
     /** Carpeta de la app (la pone PuntoApp al arrancar) para leer las fotos guardadas. */
@@ -68,13 +72,38 @@ object Generator {
         val ts = body.substringBeforeLast('-').split('+').filter { it.isNotEmpty() }
         if (ts.isEmpty()) return null
         val layers = ts.mapIndexed { i, t -> layer(t, Random(seed * 31 + i * 7919), second = i > 0) }
+        if (layers.size == 1) return Pattern(id, nameOf(id)) { u, v, a, c, r, t -> layers[0](u, v, a, c, r, t).coerceIn(0f, 1f) }
+        // dos temas: cada uno en su sitio para que no se monten.
+        //  - paisaje + figura: el paisaje abajo y la figura en la franja de arriba, sobre el horizonte
+        //  - dos paisajes: el segundo detrás, más alto y más tenue (como montañas al fondo)
+        //  - dos figuras: una arriba y otra abajo
+        // y el de delante tapa al de detrás en vez de sumarse
+        val g0 = ts[0] in ground; val g1 = ts.getOrNull(1) in ground
+        val front: F; val back: F
+        when {
+            g0 && g1 -> { front = layers[0]; back = shifted(layers[1], -0.14f, 0.55f) }
+            g0 -> { front = layers[0]; back = band(layers[1], 0.04f, 0.56f) }
+            g1 -> { front = layers[1]; back = band(layers[0], 0.04f, 0.56f) }
+            else -> { front = band(layers[0], 0.32f, 1f); back = band(layers[1], -0.02f, 0.56f) }
+        }
         return Pattern(id, nameOf(id)) { u, v, a, c, r, t ->
-            var m = 0f
-            for (l in layers) m = maxOf(m, l(u, v, a, c, r, t))
-            m.coerceIn(0f, 1f)
+            val m = front(u, v, a, c, r, t)
+            (if (m > 0f) m else back(u, v, a, c, r, t)).coerceIn(0f, 1f)
         }
     }
 
+    /** Dibuja [f] dentro de la franja vertical [v0]..[v1] de la pantalla (como si fuera la pantalla entera). */
+    private fun band(f: F, v0: Float, v1: Float): F = { u, v, a, c, r, t ->
+        val k = v1 - v0
+        val vv = (v - v0) / k
+        if (vv < 0f || vv > 1f) 0f else f(u, vv, a * k, c, r, t)
+    }
+
+    /** Desplaza [f] en vertical [dv] (negativo = más arriba) y lo atenúa a [k]. */
+    private fun shifted(f: F, dv: Float, k: Float): F = { u, v, a, c, r, t ->
+        val vv = v - dv
+        if (vv > 1f) f(u, 1f, a, c, r, t) * k else f(u, vv, a, c, r, t) * k
+    }
 
     private fun Random.f(a: Float, b: Float) = a + nextFloat() * (b - a)
     private fun clamp(x: Float) = x.coerceIn(0f, 1f)
@@ -96,6 +125,8 @@ object Generator {
             "naturaleza" -> nature(rnd)
             "geometrico" -> geometric(rnd)
             "amor" -> love(rnd)
+            "informatica" -> computing(rnd)
+            "videojuegos" -> games(rnd)
             else -> { _, _, _, _, _, _ -> 0f }
         }
         return { u, v, a, c, r, t -> f(u, v, a, c, r, t) * k }
@@ -318,6 +349,215 @@ object Generator {
                 heart(x, y) -> 0.95f
                 hs > 0.55f && heart((u - lx) / 0.06f, -(v * a - py) / 0.06f) -> 0.5f
                 else -> 0f
+            }
+        }
+    }
+
+    private fun computing(rnd: Random): F {
+        val seed = rnd.nextInt()
+        return when (rnd.nextInt(3)) {
+            0 -> { // terminal: ventana con código que se va escribiendo y el cursor parpadeando
+                val cx = rnd.f(0.4f, 0.6f); val w = rnd.f(0.62f, 0.78f); val h = rnd.f(0.36f, 0.46f)
+                val cyK = rnd.f(0.62f, 0.72f)
+                val n = ((h - 0.1f) / 0.045f).toInt()
+                val ind = IntArray(n) { rnd.nextInt(0, 3) }
+                val len = FloatArray(n) { rnd.f(0.2f, 0.85f) }
+                val rate = rnd.f(0.6f, 1f)
+                ; { u, v, a, _, _, t ->
+                    val x0 = cx - w / 2; val y0 = a * cyK - h / 2
+                    val X = u - x0; val Y = v * a - y0
+                    if (X < 0f || X > w || Y < 0f || Y > h) 0f else {
+                        val e = minOf(minOf(X, w - X), minOf(Y, h - Y))
+                        val cur = (t * rate) % (n + 3f) // línea que se está escribiendo
+                        when {
+                            e < 0.02f -> 0.85f
+                            Y < 0.055f -> if (hypot(X - 0.04f, Y - 0.028f) < 0.012f || hypot(X - 0.075f, Y - 0.028f) < 0.012f ||
+                                hypot(X - 0.11f, Y - 0.028f) < 0.012f) 1f else 0.3f
+                            else -> {
+                                val i = ((Y - 0.08f) / 0.045f).toInt()
+                                val inLine = i in 0 until n && abs(Y - (0.09f + i * 0.045f)) < 0.012f
+                                val xs = 0.04f + ind.getOrElse(i) { 0 } * 0.05f
+                                val full = (w - xs - 0.04f) * len.getOrElse(i) { 0f }
+                                val shown = when { i < cur.toInt() -> full; i == cur.toInt() -> full * (cur % 1f); else -> -1f }
+                                when {
+                                    inLine && X >= xs && X <= xs + shown -> if (X < xs + 0.06f) 0.95f else 0.55f
+                                    // cursor de bloque al final de la línea actual
+                                    i == cur.toInt() && i < n && X > xs + shown && X < xs + shown + 0.03f &&
+                                        abs(Y - (0.09f + i * 0.045f)) < 0.02f && sin(t * 6f) > 0f -> 1f
+                                    else -> 0f
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1 -> { // placa: pistas en ángulo recto con pulsos de datos que viajan hasta un chip
+                val g = 0.06f
+                val chipX = rnd.f(0.35f, 0.65f); val chipY = rnd.f(0.66f, 0.76f); val chipS = rnd.f(0.1f, 0.14f)
+                val paths = ArrayList<FloatArray>() // x0,y0,x1,y1 ...
+                repeat(rnd.nextInt(5, 8)) {
+                    // de un lado del chip hacia fuera con giros de 90°
+                    val side = rnd.nextInt(4)
+                    var x = chipX + when (side) { 0 -> -chipS; 1 -> chipS; else -> rnd.f(-chipS * 0.7f, chipS * 0.7f) }
+                    // y relativa al centro del chip, en las mismas unidades que x
+                    var y = when (side) { 2 -> -chipS; 3 -> chipS; else -> rnd.f(-chipS * 0.7f, chipS * 0.7f) }
+                    val pts = ArrayList<Float>(); pts += x; pts += y
+                    var dir = side
+                    repeat(rnd.nextInt(3, 6)) {
+                        val step = g * rnd.nextInt(1, 4)
+                        when (dir) { 0 -> x -= step; 1 -> x += step; 2 -> y -= step; else -> y += step }
+                        pts += x; pts += y
+                        dir = if (dir < 2) rnd.nextInt(2, 4) else rnd.nextInt(0, 2)
+                    }
+                    paths += pts.toFloatArray()
+                }
+                val speed = FloatArray(paths.size) { rnd.f(0.15f, 0.35f) }
+                ; { u, v, a, _, _, t ->
+                    val Y = v * a
+                    var m = 0f
+                    val cxA = chipX; val cyA = chipY * a; val hs = chipS
+                    val dx = abs(u - cxA); val dy = abs(Y - cyA)
+                    if (dx < hs && dy < hs) m = if (dx > hs - 0.02f || dy > hs - 0.02f) 0.95f else if (hypot(u - cxA + hs * 0.6f, Y - cyA + hs * 0.6f) < 0.015f) 0.8f else 0.15f
+                    else if ((dx < hs + 0.03f && dy < hs) || (dy < hs + 0.03f && dx < hs)) {
+                        // patitas del chip
+                        if (((if (dx < hs) u else Y) * 40f).toInt() % 2 == 0) m = 0.6f
+                    }
+                    paths.forEachIndexed { pi, p ->
+                        var total = 0f
+                        var k = 0
+                        while (k + 3 < p.size) { total += abs(p[k + 2] - p[k]) + abs(p[k + 3] - p[k + 1]); k += 2 }
+                        val pulse = ((t * speed[pi] + pi * 0.37f) % 1f) * total
+                        var acc = 0f; k = 0
+                        while (k + 3 < p.size) {
+                            val x0 = p[k]; val y0 = cyA + p[k + 1]; val x1 = p[k + 2]; val y1 = cyA + p[k + 3]
+                            val sl = abs(x1 - x0) + abs(y1 - y0)
+                            val d = if (x0 == x1) { if (Y in minOf(y0, y1)..maxOf(y0, y1)) abs(u - x0) else 9f }
+                                    else { if (u in minOf(x0, x1)..maxOf(x0, x1)) abs(Y - y0) else 9f }
+                            if (d < 0.017f) {
+                                val along = acc + abs(u - x0) + abs(Y - y0)
+                                m = maxOf(m, if (abs(along - pulse) < 0.04f) 1f else 0.4f)
+                            }
+                            acc += sl; k += 2
+                        }
+                        // pad al final de la pista
+                        val ex = p[p.size - 2]; val ey = cyA + p[p.size - 1]
+                        val dd = hypot(u - ex, Y - ey)
+                        if (dd < 0.026f) m = maxOf(m, if (dd > 0.013f) 0.9f else 0.2f)
+                    }
+                    m
+                }
+            }
+            else -> { // lluvia de datos: columnas de bits que caen
+                ; { _, v, a, c, r, t ->
+                    val hc = hash(c, 3, seed)
+                    if (hc < 0.45f) 0f else {
+                        val sp = 0.12f + 0.2f * hash(c, 4, seed)
+                        val head = ((t * sp + hc * 7f) % 1.4f) * 1.0f
+                        val tail = 0.25f + 0.2f * hash(c, 5, seed)
+                        val d = head - v
+                        if (d < 0f || d > tail) 0f else {
+                            val flick = if (hash(c, r + (t * 3f).toInt() * 131, seed) > 0.35f) 1f else 0.35f
+                            (if (d < 0.012f) 1f else 0.85f * (1f - d / tail)) * flick
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun games(rnd: Random): F {
+        val seed = rnd.nextInt()
+        return when (rnd.nextInt(3)) {
+            0 -> { // bichos de píxeles inventados (simétricos, cada uno distinto) que avanzan a saltos
+                val n = rnd.nextInt(2, 4)
+                val spr = Array(n) { Array(2) { IntArray(7) } } // 2 fotogramas, 7 filas de 7 bits
+                for (k in 0 until n) {
+                    val half = IntArray(7) { row -> rnd.nextInt(16) or if (row in 2..4) 0b1000 else 0 }
+                    for (fr in 0 until 2) for (row in 0 until 7) {
+                        var hb = half[row]
+                        if (row == 6) hb = if (fr == 0) 0b0101 else 0b1010 // patitas que alternan
+                        // espejo: 4 bits izquierda (con el central) + 3 reflejados
+                        var bits = 0
+                        for (b in 0 until 4) if (hb and (1 shl b) != 0) { bits = bits or (1 shl (3 + b)) or (1 shl (3 - b)) }
+                        spr[k][fr][row] = bits
+                    }
+                }
+                val s = rnd.f(0.034f, 0.04f); val cyK = rnd.f(0.6f, 0.7f)
+                val gapX = 7 * s * 1.35f
+                ; { u, v, a, _, _, t ->
+                    val step = (t * 1.5f).toInt()
+                    val fr = step % 2
+                    val off = ((step % 10) - 5).let { if (it < 0) -it else it } * s - 2.5f * s
+                    val totalW = n * gapX - (gapX - 7 * s)
+                    var m = 0f
+                    for (k in 0 until n) {
+                        val x0 = 0.5f - totalW / 2 + k * gapX + off
+                        val y0 = a * cyK + (if ((k + step) % 2 == 0) 0f else s)
+                        val px = floor((u - x0) / s).toInt(); val py = floor((v * a - y0) / s).toInt()
+                        if (px in 0..6 && py in 0..6 && spr[k][fr][py] and (1 shl px) != 0) m = 0.95f
+                    }
+                    // suelo de píxeles y "disparo" que sube
+                    val Y = v * a
+                    if (abs(Y - a * (cyK + 0.2f)) < s / 2) m = maxOf(m, 0.35f)
+                    val shotY = a * (cyK + 0.2f) - ((t * 0.25f) % 0.2f) * a
+                    if (abs(u - 0.5f) < s / 2 && abs(Y - shotY) < s) m = maxOf(m, 1f)
+                    m
+                }
+            }
+            1 -> { // mando: contorno, cruceta y botones que se encienden por turnos
+                val cx = rnd.f(0.42f, 0.58f); val cyK = rnd.f(0.64f, 0.72f); val w = rnd.f(0.62f, 0.74f); val h = w * 0.42f
+                ; { u, v, a, _, _, t ->
+                    val x = u - cx; val y = v * a - a * cyK
+                    // cuerpo: rectángulo redondeado + dos asas abajo
+                    val rr = h * 0.48f
+                    val qx = abs(x) - (w / 2 - rr); val qy = abs(y) - (h / 2 - rr)
+                    val body = hypot(maxOf(qx, 0f), maxOf(qy, 0f)) + minOf(maxOf(qx, qy), 0f) - rr
+                    val grip = hypot(abs(x) - w * 0.3f, y - h * 0.38f) - h * 0.36f
+                    val sdf = minOf(body, grip)
+                    val dpx = x + w * 0.27f; val dpy = y + h * 0.02f
+                    val bx = x - w * 0.27f; val by = y + h * 0.02f
+                    val lit = (t * 2f).toInt() % 4
+                    val bo = h * 0.2f
+                    val btn = listOf(0f to -bo, bo to 0f, 0f to bo, -bo to 0f).indexOfFirst { (ox, oy) -> hypot(bx - ox, by - oy) < h * 0.09f }
+                    when {
+                        abs(sdf) < 0.018f -> 0.85f
+                        sdf > 0f -> 0f
+                        (abs(dpx) < h * 0.07f && abs(dpy) < h * 0.22f) || (abs(dpy) < h * 0.07f && abs(dpx) < h * 0.22f) -> 0.95f
+                        btn >= 0 -> if (btn == lit) 1f else 0.45f
+                        abs(y + h * 0.3f) < 0.01f && abs(x) < w * 0.08f -> 0.6f
+                        else -> 0.08f
+                    }
+                }
+            }
+            else -> { // serpiente que recorre un tablero con un premio que parpadea
+                val cols = 14; val rows = rnd.nextInt(9, 13)
+                val cyK = rnd.f(0.62f, 0.72f)
+                val wx = rnd.f(0.6f, 1.1f); val wy = rnd.f(0.7f, 1.3f); val ph = rnd.f(0f, 6f)
+                val len = rnd.nextInt(8, 14)
+                val fx = rnd.nextInt(1, cols - 1); val fy = rnd.nextInt(1, rows - 1)
+                fun cellAt(tau: Float) = Pair(
+                    ((cols - 1) / 2f + (cols - 2) / 2f * sin(tau * wx)).toInt(),
+                    ((rows - 1) / 2f + (rows - 2) / 2f * sin(tau * wy + ph)).toInt())
+                val snake: F = { u, v, a, _, _, t ->
+                    val g = 0.8f / cols
+                    val x0 = 0.1f; val y0 = a * cyK - rows * g / 2
+                    val X = u - x0; val Y = v * a - y0
+                    val W = cols * g; val H = rows * g
+                    if (X < -0.026f || X > W + 0.026f || Y < -0.026f || Y > H + 0.026f) 0f
+                    else if (X < 0f || X > W || Y < 0f || Y > H) 0.5f // marco
+                    else {
+                        val cc = (X / g).toInt(); val cr = (Y / g).toInt()
+                        val tau = floor(t * 4f) / 4f
+                        var m = 0f
+                        for (k in 0 until len) {
+                            val (sx, sy) = cellAt(tau - k * 0.12f)
+                            if (sx == cc && sy == cr) { m = if (k == 0) 1f else 0.85f - 0.4f * k / len; break }
+                        }
+                        if (m == 0f && cc == fx && cr == fy && sin(t * 5f) > -0.2f) m = 0.9f
+                        m
+                    }
+                }
+                snake
             }
         }
     }

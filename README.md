@@ -93,14 +93,23 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
 
 ## Crear fondos
 *Ajustes › Crear fondo* (o *Fondo › Crear fondo nuevo*): eliges uno o dos temas (música, espacio, mar, montaña,
-ciudad, naturaleza, geométrico, amor) y unos colores, y Punto dibuja una figura original de puntos; cada
-«Otra versión» sale distinta. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
+ciudad, naturaleza, geométrico, amor, informática, videojuegos) y unos colores, y Punto dibuja una figura
+original de puntos; cada «Otra versión» sale distinta. Al mezclar dos temas cada uno va en su sitio: el paisaje
+abajo y la figura encima, dos paisajes escalonados o dos figuras una sobre otra, sin solaparse. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
 Todos se animan si el fondo animado está activado.
 
 ## Accesos de inicio
-- **Mantén pulsado un acceso y arrástralo** arriba o abajo para cambiar el orden. Si lo sueltas sin moverlo, sale su menú.
+- **Mantén pulsado un acceso y arrástralo**: la fila va con el dedo, las demás se apartan y se queda donde la sueltes. Si la sueltas sin moverla, sale su menú.
 - Si queda hueco, aparece un **+** rojo: tócalo, busca la app y se fija en inicio.
 - **Mantén pulsado el fondo** para abrir los ajustes. En *Ajustes › Botón de ajustes en inicio* puedes quitar los tres puntos.
+
+## Juguetes de puntos
+- Círculo de 25×25 puntos en inicio, al otro lado de las apps (como la pantallita de puntos de los Nothing).
+- **Toca** para jugar; **mantén pulsado** para elegir otro juguete o quitarlo. También en *Ajustes › Juguetes de puntos*.
+- Cara o cruz, dado, bola mágica, piedra papel tijera, caritas, botella, reloj, batería, cronómetro y nivel de burbuja.
+
+## Tamaño de letra
+- *Ajustes › Tamaño de letra*: pequeña, normal, grande o enorme (inicio y ajustes). En normal los puntos encajan justo con los del fondo.
 
 ## Nombres y etiquetas
 Mantén pulsada una app (o *Ajustes › Buscador › Nombres y etiquetas*) para **renombrarla** o ponerle

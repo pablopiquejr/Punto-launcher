@@ -88,11 +88,21 @@ object LedGrid {
     }
 
     /** Tamaño de punto permitido más cercano a [dot] (o el mayor que no lo supere, si [floor]). */
+    /** Permite tamaños de punto de un tercio de la cuadrícula (tamaño de letra distinto del normal). */
+    var thirds = false
+
     fun snap(dot: Float, floor: Boolean = false): Float {
         if (!active || dot <= 0f) return dot
         // solo mitades, cuartos, octavos…: así cada punto pequeño que cae entre dos bombillas
         // queda justo en el centro (y los de nivel inferior, centrados entre dos del nivel de arriba)
         val ratio = pitch / dot
+        if (thirds) {
+            // con letra más grande o más pequeña también se permiten tercios de la cuadrícula
+            val ns = intArrayOf(1, 2, 3, 4, 6, 8, 12, 16)
+            val n = if (floor) ns.firstOrNull { it >= ratio - 1e-3f } ?: 16
+                else ns.minBy { kotlin.math.abs(kotlin.math.ln(it / ratio)) }
+            return pitch / n
+        }
         val e = if (floor) kotlin.math.ceil(kotlin.math.log2(ratio) - 1e-3f) else Math.round(kotlin.math.log2(ratio)).toFloat()
         val n = 1 shl e.toInt().coerceIn(0, 4)
         return pitch / n
@@ -138,6 +148,8 @@ class DotTextView(ctx: Context) : View(ctx) {
     /** Dibuja un bloque-cursor parpadeante al final (para la barra de búsqueda). */
     var cursorOn = false
         set(v) { field = v; invalidate() }
+    /** Cursor con puntos gruesos (uno sí, uno no), como los botones de bombillas. */
+    var cursorBig = false
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fallback = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE }
@@ -218,9 +230,11 @@ class DotTextView(ctx: Context) : View(ctx) {
         }
         if (cursorOn) {
             paint.color = accent
-            for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) {
-                c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
-                if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
+            val step = if (cursorBig) 2 else 1
+            val rc = if (cursorBig) dot * 0.8f else r
+            for (row in 0 until DotFont.H step step) for (col in 0 until DotFont.W step step) {
+                c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, rc, paint)
+                if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, rc, claimed, vis)
             }
         }
         LedGrid.setMask(this, if (claiming) HashSet(claimed) else emptySet())
@@ -267,6 +281,57 @@ class BulbDots(ctx: android.content.Context, private val n: Int, color: Int) : a
             val cx = x0 + i * p
             c.drawCircle(cx, y0, r, paint)
             if (shown) LedGrid.claim(loc[0] + cx, loc[1] + y0, r, claimed, vis)
+        }
+        if (active) {
+            LedGrid.setMask(this, HashSet(claimed))
+            LedGrid.drawn(this, loc[0], loc[1], if (shown) vis else null)
+        }
+    }
+}
+
+/**
+ * Dibujo pequeño hecho con puntos gruesos (p. ej. la flecha del buscador): cada '#' de [rows] es un
+ * punto, separados [stepFrac] de la cuadrícula y de radio [rFrac] del paso, centrados en la vista.
+ */
+class BulbGlyph(ctx: android.content.Context, private val rows: List<String>, color: Int,
+                private val stepFrac: Float = 0.5f, private val rFrac: Float = 0.4f) : android.view.View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    private val loc = IntArray(2)
+    private val vis = android.graphics.Rect()
+    private val claimed = HashSet<Long>()
+    private val cols = rows.maxOf { it.length }
+    private val step get() = (if (LedGrid.active) LedGrid.pitch else 12f * d) * stepFrac
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val s = step
+        val w = (cols * s + paddingLeft + paddingRight).toInt()
+        val h = (rows.size * s + paddingTop + paddingBottom).toInt()
+        setMeasuredDimension(resolveSize(w, wSpec), resolveSize(h, hSpec))
+    }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.forget(this) }
+
+    override fun onDraw(c: Canvas) {
+        val s = step
+        val r = s * rFrac
+        var x0 = paddingLeft + s / 2
+        var y0 = paddingTop + (height - paddingTop - paddingBottom - rows.size * s) / 2f + s / 2
+        claimed.clear()
+        val active = LedGrid.active
+        val shown = active && getGlobalVisibleRect(vis)
+        if (active) {
+            getLocationInWindow(loc)
+            x0 += LedGrid.shift(loc[0] + x0, LedGrid.ox, s)
+            y0 += LedGrid.shift(loc[1] + y0, LedGrid.oy, s)
+        }
+        rows.forEachIndexed { j, line ->
+            line.forEachIndexed { i, ch ->
+                if (ch != '#') return@forEachIndexed
+                val cx = x0 + i * s; val cy = y0 + j * s
+                c.drawCircle(cx, cy, r, paint)
+                if (shown) LedGrid.claim(loc[0] + cx, loc[1] + cy, r, claimed, vis)
+            }
         }
         if (active) {
             LedGrid.setMask(this, HashSet(claimed))

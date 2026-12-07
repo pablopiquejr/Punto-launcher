@@ -33,7 +33,7 @@ class SettingsActivity : Activity() {
     private fun px(v: Float) = dp(v).toInt()
 
     private fun dots(size: Float, color: Int) = DotTextView(this).apply {
-        dot = dp(size); this.color = color; accent = pal.accent
+        dot = dp(size * cfg.textScale); this.color = color; accent = pal.accent
     }
 
     private fun build() {
@@ -95,6 +95,20 @@ class SettingsActivity : Activity() {
         }
         row("CREAR FONDO", "TEMAS O FOTO >", info = "Elige temas (musica, espacio, mar...) y colores y Punto dibuja un fondo original. Tambien convierte tus fotos en puntos.") {
             startActivity(Intent(this, WallpaperMakerActivity::class.java))
+        }
+        val scales = listOf(0.75f, 1f, 1.3f, 1.6f)
+        val scaleNames = listOf("PEQUEÑA", "NORMAL", "GRANDE", "ENORME")
+        val si = scales.indexOfFirst { kotlin.math.abs(it - cfg.textScale) < 0.01f }.coerceAtLeast(1)
+        row("TAMAÑO DE LETRA", scaleNames[si],
+            info = "Agranda o reduce los textos de inicio y de ajustes. En normal los puntos encajan justo con los del fondo.") {
+            pick("Tamaño de letra", scaleNames, si) { cfg.textScale = scales[it] }
+        }
+        row("JUGUETES DE PUNTOS", if (cfg.glyph) Glyph.toys.getOrNull(cfg.glyphToy)?.name ?: "SI" else "NO",
+            info = "Circulo de puntos en inicio, como el de los Nothing: cara o cruz, dado, bola magica, caritas, botella, reloj, bateria... Toca para jugar, manten pulsado para cambiar.") {
+            val names = listOf("No mostrar") + Glyph.toys.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }
+            pick("Juguetes de puntos", names, if (cfg.glyph) cfg.glyphToy + 1 else 0) {
+                if (it == 0) cfg.glyph = false else { cfg.glyph = true; cfg.glyphToy = it - 1 }
+            }
         }
         row("BOTON DE AJUSTES EN INICIO", if (cfg.hideSettingsButton) "NO" else "SI",
             info = "Los tres puntos rojos de abajo. Si los quitas, entras a ajustes manteniendo pulsado el fondo de pantalla (funciona siempre).") {
@@ -246,7 +260,7 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2))
         // explicación en letra normal, pequeña y tenue
         if (info != null) r.addView(DotParagraph(this).apply {
-            text = info; dot = dp(1.5f); color = pal.dim; setPadding(0, px(8f), 0, 0)
+            text = info; dot = dp(1.5f * cfg.textScale); color = pal.dim; setPadding(0, px(8f), 0, 0)
         }, LinearLayout.LayoutParams(-1, -2))
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }

@@ -95,7 +95,9 @@ class ScreenshotTest {
     @Test fun a4_creados() {
         // muestrario de fondos creados: cada tema con dos semillas, más una mezcla
         val ids = Generator.themes.flatMap { th -> listOf(1, 2).map { Generator.id(listOf(th.id), it * 101) } } +
-            Generator.id(listOf("musica", "espacio"), 7) + Generator.id(listOf("mar", "amor"), 8)
+            Generator.id(listOf("musica", "espacio"), 7) + Generator.id(listOf("mar", "amor"), 8) +
+            Generator.id(listOf("montana", "ciudad"), 9) + Generator.id(listOf("videojuegos", "espacio"), 10) +
+            Generator.id(listOf("naturaleza", "informatica"), 11) + Generator.id(listOf("informatica", "videojuegos"), 12)
         val tw = 300; val th = 650; val gap = 10; val perRow = 6
         val rowsN = (ids.size + perRow - 1) / perRow
         val out = Bitmap.createBitmap(perRow * (tw + gap) + gap, rowsN * (th + gap) + gap, Bitmap.Config.ARGB_8888)
@@ -110,6 +112,23 @@ class ScreenshotTest {
         prefs("negrorojo/" + Generator.id(listOf("musica"), 3))
         shot(WallpaperMakerActivity::class.java, "30_crear_fondo")
     }
+    @Test fun a4b_temas_nuevos() {
+        val ids = listOf(1, 2, 3).flatMap { k -> listOf(Generator.id(listOf("informatica"), k * 13), Generator.id(listOf("videojuegos"), k * 17)) } +
+            Generator.id(listOf("montana", "ciudad"), 9) + Generator.id(listOf("videojuegos", "espacio"), 10) +
+            Generator.id(listOf("naturaleza", "informatica"), 11) + Generator.id(listOf("informatica", "videojuegos"), 12) +
+            Generator.id(listOf("mar", "amor"), 8) + Generator.id(listOf("musica", "geometrico"), 5)
+        val tw = 300; val th = 650; val gap = 10; val perRow = 6
+        val rowsN = (ids.size + perRow - 1) / perRow
+        val out = Bitmap.createBitmap(perRow * (tw + gap) + gap, rowsN * (th + gap) + gap, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF444444.toInt())
+        ids.forEachIndexed { i, id ->
+            val d = WallpaperDrawable(Wallpapers.byId("negro/$id"), tw / 30f, cache = false)
+            d.time = 5f
+            val x = gap + (i % perRow) * (tw + gap); val y = gap + (i / perRow) * (th + gap)
+            d.setBounds(x, y, x + tw, y + th); d.draw(c)
+        }
+        File(dir, "35_temas_nuevos.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
     @Test fun a5_hueco_mas() {
         prefs("negro/rejilla", pins = listOf("Teléfono", "Mensajes", "Cámara"))
         shot(MainActivity::class.java, "31_hueco_mas") {
@@ -117,6 +136,39 @@ class ScreenshotTest {
             e.isFocusable = false; e.isFocusableInTouchMode = false; e.clearFocus()
             MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(it)
             MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(it)
+        }
+    }
+    @Test fun a8_juguetes() {
+        // todos los juguetes de la matriz: en reposo y tras tocar (con el reloj avanzado hasta el resultado)
+        val ctx = RuntimeEnvironment.getApplication()
+        val n = Glyph.toys.size
+        val cw = 300; val ch = 330
+        val out = Bitmap.createBitmap(cw * n, ch * 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF000000.toInt())
+        for (i in 0 until n) for (k in 0 until 2) {
+            val v = GlyphView(ctx).apply { toy = i; align = 1 }
+            if (k == 1) { v.tap(); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3500)) }
+            v.measure(View.MeasureSpec.makeMeasureSpec(cw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ch, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, cw, ch)
+            c.save(); c.translate((i * cw).toFloat(), (k * ch).toFloat()); v.draw(c); c.restore()
+        }
+        File(dir, "34_juguetes.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    @Test fun a6_letra_grande() {
+        prefs("negro/rejilla")
+        RuntimeEnvironment.getApplication().getSharedPreferences("tinta", 0).edit().putFloat("tscale", 1.3f).commit()
+        shot(MainActivity::class.java, "32_letra_grande") {
+            val e = findEdit(it.window.decorView)!!
+            e.isFocusable = false; e.isFocusableInTouchMode = false; e.clearFocus()
+            MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(it)
+            MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(it)
+        }
+    }
+    @Test fun a7_cursor() {
+        prefs("negro/rejilla")
+        shot(MainActivity::class.java, "33_cursor") {
+            val m = MainActivity::class.java.getDeclaredField("query").apply { isAccessible = true }
+            (m.get(it) as DotTextView).cursorOn = true
         }
     }
     @Test fun b_busqueda() {

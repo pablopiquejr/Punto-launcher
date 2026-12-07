@@ -47,6 +47,17 @@ class Config(ctx: Context) {
         get() = p.getBoolean("autokb", false)
         set(v) = edit { putBoolean("autokb", v) }
     /** Quitar los tres puntos de ajustes de inicio (se entra manteniendo pulsado el fondo). */
+    /** Escala del tamaño de letra: 0.75 pequeña, 1 normal, 1.3 grande, 1.6 enorme. */
+    var textScale: Float
+        get() = p.getFloat("tscale", 1f)
+        set(v) = edit { putFloat("tscale", v) }
+    /** Matriz de puntos con juguetes en inicio. */
+    var glyph: Boolean
+        get() = p.getBoolean("glyph", true)
+        set(v) = edit { putBoolean("glyph", v) }
+    var glyphToy: Int
+        get() = p.getInt("glyphToy", 0)
+        set(v) = edit { putInt("glyphToy", v) }
     var hideSettingsButton: Boolean
         get() = p.getBoolean("nosetbtn", false)
         set(v) = edit { putBoolean("nosetbtn", v) }

@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private val autoOpen = Runnable { if (searching) best?.let { launch(it) } }
     private lateinit var wallDrawable: WallpaperDrawable
     private lateinit var weather: WeatherView
+    private lateinit var glyph: GlyphView
     private val t0 = System.nanoTime()
     private lateinit var query: DotTextView
     private lateinit var input: EditText
@@ -157,11 +158,12 @@ class MainActivity : Activity() {
 
     // ---------- Interfaz ----------
     private fun dots(size: Float, color: Int = pal.fg) = DotTextView(this).apply {
-        dot = dp(size); this.color = color; accent = pal.accent; align = cfg.align
+        dot = dp(size * cfg.textScale); this.color = color; accent = pal.accent; align = cfg.align
         grid = true // todo en inicio comparte la cuadrícula de LEDs del fondo
     }
 
     private fun px(v: Float) = dp(v).toInt()
+    private fun rowH() = px(48f * maxOf(1f, cfg.textScale))
     private fun full() = LinearLayout.LayoutParams(-1, -2)
 
     private fun buildUi() {
@@ -178,6 +180,7 @@ class MainActivity : Activity() {
         // sin "bombillas": el fondo ya no apaga LEDs bajo el texto (bulbR = 0); solo se mantienen las
         // posiciones en la cuadrícula, que se recolocan si algo se mueve sin redibujarse
         LedGrid.bulbR = 0f
+        LedGrid.thirds = cfg.textScale != 1f
         root.viewTreeObserver.addOnPreDrawListener { LedGrid.revalidate(); true }
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             // mismo origen que usa el fondo: el sobrante repartido a ambos lados
@@ -232,8 +235,9 @@ class MainActivity : Activity() {
             // el filtro de orden solo aparece al abrir el buscador con este botón
             setOnClickListener { viaButton = true; openKeyboard(); render() }
         }
-        val prompt = dots(4f, pal.accent).apply { text = ">"; align = 0; radius = 0.5f; setPadding(0, 0, px(12f), 0) }
-        query = dots(4f).apply { align = 0; radius = 0.46f }
+        // flecha con puntos gruesos, como los de ajustes (media cuadrícula entre punto y punto)
+        val prompt = BulbGlyph(this, listOf("#..", ".#.", "..#", ".#.", "#.."), pal.accent).apply { setPadding(0, px(4f), px(12f), px(4f)) }
+        query = dots(4f).apply { align = 0; radius = 0.46f; cursorBig = true; setPadding(0, px(3f), 0, px(3f)) }
         val more = BulbDots(this, 3, pal.accent).apply {
             setPadding(px(24f), px(10f), 0, px(10f))
             contentDescription = "Ajustes"
@@ -285,6 +289,15 @@ class MainActivity : Activity() {
                 if (!WeatherRepo.openApp(this@MainActivity)) toast("No encuentro una app del tiempo. Elígela en Ajustes.")
             }
         }
+        // Matriz de puntos con juguetes (cara o cruz, dado…): tocar juega, mantener elige otro
+        glyph = GlyphView(this).apply {
+            fg = pal.fg; accent = pal.accent; ghost = pal.ghost; dim = pal.dim
+            align = when (cfg.align) { 0 -> 2; 2 -> 0; else -> 2 }
+            toy = cfg.glyphToy
+            contentDescription = "Juguetes de puntos"
+            visibility = if (cfg.glyph) View.VISIBLE else View.GONE
+            setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); pickToy(); true }
+        }
         // Selector de orden del buscador: A-Z · RECIENTES · TIPO
         sortRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
         AppIndex.Sort.values().forEachIndexed { i, m ->
@@ -310,6 +323,9 @@ class MainActivity : Activity() {
                 0 -> android.view.Gravity.END; 2 -> android.view.Gravity.START; else -> android.view.Gravity.CENTER_HORIZONTAL
             }
             bottomMargin = px(16f)
+        })
+        middle.addView(glyph, FrameLayout.LayoutParams(-2, -2).apply {
+            gravity = android.view.Gravity.TOP or if (cfg.align == 2) android.view.Gravity.START else android.view.Gravity.END
         })
         col.addView(middle, LinearLayout.LayoutParams(-1, 0, 1f))
         col.addView(sep, LinearLayout.LayoutParams(-1, px(1f)))
@@ -356,6 +372,7 @@ class MainActivity : Activity() {
         val head = if (searching) View.GONE else View.VISIBLE
         clock.visibility = head; date.visibility = head; info.visibility = head
         if (searching) { hint.visibility = View.GONE; kbHint.visibility = View.GONE }
+        glyph.visibility = if (cfg.glyph && !searching) View.VISIBLE else View.GONE
         listLabel.setPadding(0, px(if (searching) 4f else 44f), 0, px(if (searching) 4f else 16f))
 
         if (!searching) {
@@ -369,12 +386,12 @@ class MainActivity : Activity() {
                 list.addView(dots(2f, pal.dim).apply { text = "ESCRIBE PARA BUSCAR" }, full())
                 list.addView(dots(2f, pal.dim).apply { text = "MANTEN PULSADO PARA FIJAR"; setPadding(0, px(10f), 0, 0) }, full())
             }
-            shown.forEach { list.addView(appRow(it, false, pinned = true), LinearLayout.LayoutParams(-1, px(48f))) }
+            shown.forEach { list.addView(appRow(it, false, pinned = true), LinearLayout.LayoutParams(-1, rowH())) }
             // hueco libre: un "+" para añadir un acceso eligiéndolo con el buscador
             if (shown.size < cfg.homeCount) list.addView(dots(3.2f, pal.accent).apply {
                 text = "+"; contentDescription = "Añadir acceso"
                 setOnClickListener { pickMode = true; openKeyboard(); render() }
-            }, LinearLayout.LayoutParams(-1, px(48f)))
+            }, LinearLayout.LayoutParams(-1, rowH()))
             return
         }
 
@@ -416,7 +433,7 @@ class MainActivity : Activity() {
                     list.addView(dots(1.8f, pal.dim).apply { text = k.label; setPadding(0, px(16f), 0, px(6f)) }, full())
                 }
             }
-            list.addView(appRow(app, highlight = app === best), LinearLayout.LayoutParams(-1, px(48f)))
+            list.addView(appRow(app, highlight = app === best), LinearLayout.LayoutParams(-1, rowH()))
         }
     }
 
@@ -427,53 +444,66 @@ class MainActivity : Activity() {
             setOnLongClickListener { if (app.component.packageName != "#") appMenu(app); true }
             return@apply
         }
-        // accesos de inicio: mantener pulsado y arrastrar arriba/abajo cambia el orden;
-        // si sueltas sin moverlo, sale el menú (quitar, renombrar…)
+        // accesos de inicio: mantener pulsado y arrastrar lleva la fila con el dedo hasta donde la
+        // sueltes (las demás se apartan); si sueltas sin moverla, sale el menú (quitar, renombrar…)
         tag = app.key
         val row = this
         setOnLongClickListener {
-            dragRow = row; dragMoved = false
+            dragRow = row; dragApp = app; dragMoved = false
+            dragStartY = lastRawY
+            dragFrom = list.indexOfChild(row); dragTarget = dragFrom
             row.color = pal.accent
             row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             row.parent?.requestDisallowInterceptTouchEvent(true)
             scroll.requestDisallowInterceptTouchEvent(true)
             true
         }
-        setOnTouchListener { v, ev ->
-            if (dragRow !== v) return@setOnTouchListener false
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_MOVE -> {
-                    // fila sobre la que está el dedo
-                    val loc = IntArray(2)
-                    var target = list.indexOfChild(v)
-                    for (i in 0 until list.childCount) {
-                        val ch = list.getChildAt(i)
-                        if (ch.tag == null) continue // el "+" no se mueve
-                        ch.getLocationOnScreen(loc)
-                        if (ev.rawY >= loc[1] && ev.rawY < loc[1] + ch.height) target = i
-                    }
-                    val from = list.indexOfChild(v)
-                    if (target != from) {
-                        list.removeView(v); list.addView(v, target)
-                        dragMoved = true
-                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    dragRow = null
-                    (v as DotTextView).color = pal.fg
-                    if (dragMoved) {
-                        val order = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }
-                        val rest = cfg.pinned.filter { it !in order }
-                        cfg.pinned = order + rest; builtRev = cfg.rev
-                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) appMenu(app)
-                    true
-                }
-                else -> true
+    }
+
+    /** Mueve la fila arrastrada con el dedo y aparta las demás para dejarle hueco. */
+    private fun dragMove(rawY: Float) {
+        val v = dragRow ?: return
+        val dy = rawY - dragStartY
+        if (kotlin.math.abs(dy) > dp(6f)) dragMoved = true
+        v.translationY = dy
+        val slots = (0 until list.childCount).filter { list.getChildAt(it).tag != null }
+        val h = v.height.toFloat().coerceAtLeast(1f)
+        val center = v.top + dy + h / 2
+        val target = slots.minByOrNull { kotlin.math.abs(list.getChildAt(it).let { c -> c.top + c.height / 2f } - center) } ?: dragFrom
+        if (target != dragTarget) {
+            dragTarget = target
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        }
+        for (i in slots) {
+            if (i == dragFrom) continue
+            val c = list.getChildAt(i)
+            c.translationY = when {
+                dragFrom < dragTarget && i in (dragFrom + 1)..dragTarget -> -h
+                dragTarget < dragFrom && i in dragTarget until dragFrom -> h
+                else -> 0f
             }
         }
     }
+
+    private fun dragEnd(up: Boolean) {
+        val v = dragRow ?: return
+        dragRow = null
+        for (i in 0 until list.childCount) list.getChildAt(i).translationY = 0f
+        (v as DotTextView).color = pal.fg
+        if (dragMoved) {
+            if (dragTarget != dragFrom) { list.removeView(v); list.addView(v, dragTarget) }
+            val order = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }
+            val rest = cfg.pinned.filter { it !in order }
+            cfg.pinned = order + rest; builtRev = cfg.rev
+        } else if (up) dragApp?.let { appMenu(it) }
+        dragApp = null
+    }
+
+    private var dragApp: App? = null
+    private var dragStartY = 0f
+    private var lastRawY = 0f
+    private var dragFrom = 0
+    private var dragTarget = 0
 
     /** Fila de inicio que se está arrastrando para cambiar el orden. */
     private var dragRow: View? = null
@@ -502,6 +532,16 @@ class MainActivity : Activity() {
     }
 
     // ---------- Tiempo ----------
+    private fun pickToy() {
+        val names = Glyph.toys.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } + " — " + it.help }
+        Dialogs.builder(this, pal.isLight).setTitle("Juguete de puntos")
+            .setSingleChoiceItems(names.toTypedArray(), cfg.glyphToy) { d, w ->
+                d.dismiss(); cfg.glyphToy = w; builtRev = cfg.rev; glyph.toy = w
+            }
+            .setNeutralButton("Quitar de inicio") { _, _ -> cfg.glyph = false; builtRev = cfg.rev; glyph.visibility = View.GONE }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
     private fun showWeather() {
         val code = cfg.wxCode
         if (!cfg.weather || code < 0 || searching) { weather.visibility = View.GONE; return }
@@ -662,7 +702,18 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (dragRow != null) return super.dispatchTouchEvent(ev) // arrastrando un acceso: sin gestos
+        lastRawY = ev.rawY
+        if (dragRow != null) { // arrastrando un acceso: sin gestos, la fila sigue al dedo
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> dragMove(ev.rawY)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragEnd(ev.actionMasked == MotionEvent.ACTION_UP)
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel); cancel.recycle()
+                }
+            }
+            return true
+        }
         val fling = detector?.onTouchEvent(ev) == true && ev.action == MotionEvent.ACTION_UP
         if (fling) {
             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
