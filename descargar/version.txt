@@ -1,7 +1,11 @@
-48
-7.41
+49
+7.42
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.42
+- Ajedrez comprobado en tiempo real: cualquier jaque mate vale aunque no sea la jugada calculada.
+- En el mate en 2 puedes jugar la primera jugada que quieras: el rival responde con su mejor defensa y, si aun hay mate, sigues; si ya no lo hay, sale otro problema.
 
 7.41
 - Bloqueo del movil: la pista de las cuentas ya no da el resultado; solo dice como partirla (p. ej. "40 + 30 Y 7 + 8" o "QUITA 30 Y LUEGO 8").

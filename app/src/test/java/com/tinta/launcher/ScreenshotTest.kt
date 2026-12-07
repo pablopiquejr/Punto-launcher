@@ -433,6 +433,17 @@ class ScreenshotTest {
             org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         }
     }
+    @Test fun v3_reto_ajedrez_otra_jugada() {
+        // una jugada que no es la calculada: se juega, responde el rival y se comprueba si aún hay mate
+        prefs("negro/rejilla"); block(2)
+        challenge("19c_reto_ajedrez_otra_jugada", unlockIntent(), 5) { a ->
+            val p = ChallengeActivity::class.java.getDeclaredField("problem").apply { isAccessible = true }.get(a) as Problem.Chess
+            val other = ChessEngine.legal(p.board, true).first { it != p.solution && !ChessEngine.givesMate(p.board, it) }
+            ChallengeActivity::class.java.getDeclaredMethod("checkChess", ChessEngine.Move::class.java)
+                .apply { isAccessible = true }.invoke(a, other)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        }
+    }
     @Test fun w_reto_claro() {
         prefs("blancorojo/rejilla"); block(2)
         challenge("20_reto_ajedrez_claro", unlockIntent(), 9)

@@ -264,31 +264,47 @@ class ChallengeActivity : Activity() {
         if (answer.toIntOrNull() == p.answer) correct() else wrong("NO ERA ${p.answer} · OTRO")
     }
 
+    /**
+     * Se juega cualquier jugada legal y se comprueba en tiempo real:
+     * - si da mate, resuelto (aunque no sea la jugada que calculó Punto)
+     * - si no da mate y aún quedan jugadas, el rival responde con su mejor defensa y se mira
+     *   si todavía hay mate posible; si ya no lo hay, otro problema.
+     */
     private fun checkChess(m: ChessEngine.Move) {
         val p = problem as? Problem.Chess ?: return
         val view = chessView ?: return
-        if (p.moves == 1 || step == 1) {
-            if (ChessEngine.givesMate(cur, m)) {
-                cur = ChessEngine.apply(cur, m); view.setBoard(cur, m); view.locked = true
-                val g = gen
-                h.postDelayed({ if (g == gen) correct() }, 600)
-            } else wrong("NO ES MATE · OTRO")
+        val g = gen
+        if (ChessEngine.givesMate(cur, m)) {
+            cur = ChessEngine.apply(cur, m); view.setBoard(cur, m); view.locked = true; view.hint = -1
+            status.color = pal.fg; status.text = "JAQUE MATE"
+            h.postDelayed({ if (g == gen) correct() }, 700)
             return
         }
-        // primera jugada del mate en 2: tiene que forzar el mate contra cualquier defensa
-        if (!ChessEngine.forcesMate(cur, m)) { wrong("ESA NO FUERZA MATE · OTRO"); return }
+        val left = p.moves - step // jugadas de blancas que quedan, contando esta
         cur = ChessEngine.apply(cur, m)
         view.setBoard(cur, m); view.locked = true; view.hint = -1
         hintShown = false
-        status.color = pal.fg; status.text = "BIEN · RESPONDE EL RIVAL"
-        val g = gen
+        if (left <= 1) {
+            status.color = pal.accent; status.text = "NO ES MATE"
+            h.postDelayed({ if (g == gen) wrong("NO ES MATE · OTRO") }, 900)
+            return
+        }
+        status.color = pal.fg; status.text = "RESPONDE EL RIVAL..."
         h.postDelayed({
             if (g != gen) return@postDelayed
-            val r = ChessEngine.bestReply(cur, rnd) ?: return@postDelayed
+            val r = ChessEngine.bestReply(cur, rnd)
+            if (r == null) { wrong("AHOGADO · OTRO"); return@postDelayed } // sin jugadas y sin jaque: tablas
             cur = ChessEngine.apply(cur, r)
-            step = 1
-            view.setBoard(cur, r); view.locked = false
-            status.color = pal.fg; status.text = "AHORA · DA MATE"
+            step++
+            view.setBoard(cur, r)
+            // ¿sigue habiendo mate en las jugadas que quedan? (con una jugada más: mate directo)
+            if (ChessEngine.mates(cur, 1).isEmpty()) {
+                status.color = pal.accent; status.text = "YA NO HAY MATE"
+                h.postDelayed({ if (g == gen) wrong("SE ESCAPO · OTRO") }, 1300)
+            } else {
+                view.locked = false
+                status.color = pal.fg; status.text = "AHORA · DA MATE"
+            }
         }, 700)
     }
 
