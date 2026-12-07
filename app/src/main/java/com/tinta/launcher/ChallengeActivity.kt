@@ -31,6 +31,16 @@ class ChallengeActivity : Activity() {
         const val MODE = "mode"; const val PKG = "pkg"; const val LAUNCH = "launch"
         const val COUNT = "count"; const val REASON = "reason"
         const val UNLOCK = 0; const val CONFIRM = 1; const val LIMIT = 2
+        /** Bloqueo del móvil: problemas sencillos antes de la primera app tras encender la pantalla. */
+        const val PHONE = 3
+        /** Temporizador especial de una app agotado: hasta mañana. */
+        const val APP_LIMIT = 4
+
+        fun phone(ctx: Context, pkg: String, launchKey: String?) = start(ctx, Intent(ctx, ChallengeActivity::class.java)
+            .putExtra(MODE, PHONE).putExtra(PKG, pkg).putExtra(LAUNCH, launchKey))
+
+        fun appLimit(ctx: Context, pkg: String) = start(ctx, Intent(ctx, ChallengeActivity::class.java)
+            .putExtra(MODE, APP_LIMIT).putExtra(PKG, pkg))
 
         fun unlock(ctx: Context, pkg: String, launchKey: String?) = start(ctx, Intent(ctx, ChallengeActivity::class.java)
             .putExtra(MODE, UNLOCK).putExtra(PKG, pkg).putExtra(LAUNCH, launchKey))
@@ -113,18 +123,30 @@ class ChallengeActivity : Activity() {
 
         val pkg = intent.getStringExtra(PKG)
         when (mode) {
-            LIMIT -> {
-                col.addView(dots(2f, pal.accent).apply { text = "LIMITE DIARIO" })
-                col.addView(dots(7f, pal.fg).apply { text = "${blocker.limitMin} MIN"; fitWidth = true; setPadding(0, px(16f), 0, 0) },
+            LIMIT, APP_LIMIT -> {
+                val app = mode == APP_LIMIT
+                col.addView(dots(2f, pal.accent).apply { text = if (app) "LIMITE DE ESTA APP" else "LIMITE DIARIO" })
+                if (app) col.addView(dots(4.2f, pal.fg).apply { text = appLabel(pkg); fitWidth = true; setPadding(0, px(12f), 0, 0) },
+                    LinearLayout.LayoutParams(-1, -2))
+                val mins = if (app) blocker.appLimits[pkg] ?: 0 else blocker.limitMin
+                col.addView(dots(7f, pal.fg).apply { text = "$mins MIN"; fitWidth = true; setPadding(0, px(16f), 0, 0) },
                     LinearLayout.LayoutParams(-1, -2))
                 col.addView(dots(2.6f, pal.fg).apply { text = "HOY YA HAS LLEGADO"; setPadding(0, px(22f), 0, 0) })
                 col.addView(dots(2.6f, pal.fg).apply { text = "VUELVE MAÑANA"; setPadding(0, px(10f), 0, 0) })
-                col.addView(dots(1.8f, pal.dim).apply { text = "TELEFONO Y AJUSTES SIGUEN LIBRES"; setPadding(0, px(26f), 0, 0) })
+                col.addView(dots(1.8f, pal.dim).apply { text = "PUNTO, TELEFONO Y AJUSTES SIGUEN LIBRES"; fitWidth = true; setPadding(0, px(26f), 0, 0) },
+                    LinearLayout.LayoutParams(-1, -2))
                 col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
                 col.addView(LimitArt(this, pal), LinearLayout.LayoutParams(-1, px(150f)))
                 col.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
                 col.addView(button("INICIO", pal.accent) { goHome() }, LinearLayout.LayoutParams(-1, px(64f)))
                 return
+            }
+            PHONE -> {
+                col.addView(dots(2f, pal.accent).apply { text = "MOVIL BLOQUEADO" })
+                col.addView(dots(4.2f, pal.fg).apply { text = "RESUELVE $total"; fitWidth = true; setPadding(0, px(12f), 0, 0) },
+                    LinearLayout.LayoutParams(-1, -2))
+                col.addView(dots(1.8f, pal.dim).apply { text = "PUNTO Y EL TELEFONO SIEMPRE LIBRES"; fitWidth = true; setPadding(0, px(10f), 0, 0) },
+                    LinearLayout.LayoutParams(-1, -2))
             }
             UNLOCK -> {
                 col.addView(dots(2f, pal.accent).apply { text = "PAUSA · ${blocker.intervalMin} MIN" })
@@ -150,6 +172,9 @@ class ChallengeActivity : Activity() {
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bottom.addView(button("PISTA", pal.fg) { hint() }, LinearLayout.LayoutParams(0, px(56f), 1f).apply { rightMargin = px(8f) })
+        // en el bloqueo del móvil siempre se puede llamar (emergencias)
+        if (mode == PHONE) bottom.addView(button("LLAMAR", pal.accent) { call() },
+            LinearLayout.LayoutParams(0, px(56f), 1f).apply { leftMargin = px(8f); rightMargin = px(8f) })
         bottom.addView(button(if (mode == CONFIRM) "CANCELAR" else "SALIR", pal.dim) { leave() },
             LinearLayout.LayoutParams(0, px(56f), 1f).apply { leftMargin = px(8f) })
         col.addView(bottom, LinearLayout.LayoutParams(-1, -2))
@@ -162,7 +187,19 @@ class ChallengeActivity : Activity() {
         answer = ""; hintShown = false
         val kind = blocker.problemKind
         val chess = kind == 2 || (kind == 0 && rnd.nextBoolean())
-        if (!chess) { problem = Problems.math(rnd); showProblem(); return }
+        val easy = mode == PHONE
+        if (!chess) { problem = if (easy) Problems.mathEasy(rnd) else Problems.math(rnd); showProblem(); return }
+        if (easy) { // mate en 1: se calcula al momento (es rápido) en otro hilo
+            if (randomForTests != null) { problem = Problems.mateInOne(rnd); showProblem(); return }
+            problem = null
+            content.removeAllViews()
+            val g = gen
+            Thread {
+                val p = Problems.mateInOne()
+                runOnUiThread { if (g == gen && !isFinishing) { problem = p; showProblem() } }
+            }.start()
+            return
+        }
         if (randomForTests != null) { problem = Problems.chess(rnd); showProblem(); return }
         // los tableros de mate en 2 se preparan de antemano; si no queda ninguno, se calcula uno ahora
         PuzzlePool.take(this)?.let { problem = it; showProblem(); PuzzlePool.refill(this); return }
@@ -284,9 +321,10 @@ class ChallengeActivity : Activity() {
 
     private fun finishOk() {
         when (mode) {
-            UNLOCK -> {
+            UNLOCK, PHONE -> {
                 val pkg = intent.getStringExtra(PKG)
-                if (pkg != null) blocker.unlock(pkg)
+                if (mode == PHONE) blocker.needPhone = false
+                else if (pkg != null) blocker.unlock(pkg)
                 val key = intent.getStringExtra(LAUNCH)
                 finish()
                 overridePendingTransitionCompat()
@@ -301,6 +339,10 @@ class ChallengeActivity : Activity() {
 
     private fun leave() {
         if (mode == CONFIRM) { setResult(RESULT_CANCELED); finish() } else goHome()
+    }
+
+    private fun call() {
+        try { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
     }
 
     private fun goHome() {

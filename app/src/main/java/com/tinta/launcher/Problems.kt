@@ -28,6 +28,22 @@ object Problems {
         }
     }
 
+    /** Mate en 1 (para el bloqueo del móvil: rápido de resolver). */
+    fun mateInOne(rnd: Random = Random.Default): Problem.Chess =
+        ChessEngine.mateInOne(rnd).let { Problem.Chess(it.board, it.solution, "MUEVE ESTA PIEZA", moves = 1) }
+
+    /** Una sola operación con números de dos cifras (para el bloqueo del móvil). */
+    fun mathEasy(rnd: Random = Random.Default): Problem.Math = when (rnd.nextInt(4)) {
+        0 -> { val a = r(rnd, 12, 89); val b = r(rnd, 12, 89)
+            Problem.Math("$a + $b", a + b, "PRIMERO ${a / 10 * 10} + $b = ${a / 10 * 10 + b}") }
+        1 -> { val b = r(rnd, 11, 79); val a = b + r(rnd, 6, 98 - b).coerceAtLeast(6)
+            Problem.Math("$a - $b", a - b, "PRIMERO $a - ${b / 10 * 10} = ${a - b / 10 * 10}") }
+        2 -> { val a = r(rnd, 12, 39); val b = r(rnd, 2, 6)
+            Problem.Math("$a × $b", a * b, "PRIMERO ${a / 10 * 10} × $b = ${a / 10 * 10 * b}") }
+        else -> { val b = r(rnd, 2, 6); val q = r(rnd, 11, 19)
+            Problem.Math("${b * q} ÷ $b", q, "$b × 10 = ${b * 10}") }
+    }
+
     // ---------- Matemáticas ----------
     private fun r(rnd: Random, a: Int, b: Int) = rnd.nextInt(a, b + 1)
 

@@ -51,6 +51,40 @@ class Blocker(ctx: Context) {
     var glyph: Boolean
         get() = p.getBoolean("glyph", false)
         set(v) = p.edit().putBoolean("glyph", v).apply()
+    /**
+     * Bloqueo del móvil: tras apagar la pantalla, la primera app que abras pide problemas sencillos
+     * (operaciones de dos cifras o mate en 1). Punto, el teléfono y los ajustes siguen siempre libres
+     * para poder llamar en una emergencia.
+     */
+    var phoneLock: Boolean
+        get() = p.getBoolean("phone", false)
+        set(v) = p.edit().putBoolean("phone", v).putBoolean("needPhone", false).apply()
+    var needPhone: Boolean
+        get() = p.getBoolean("needPhone", false)
+        set(v) = p.edit().putBoolean("needPhone", v).apply()
+    fun phoneGate(pkg: String) = phoneLock && needPhone && !alwaysFree(pkg) && pkg !in exempt
+
+    /** Temporizadores especiales: minutos al día para apps concretas (p. ej. YouTube 60, Google 5). */
+    var appLimits: Map<String, Int>
+        get() = p.getString("appLimits", "")!!.split(';').mapNotNull { e ->
+            val k = e.substringBefore('=', ""); val v = e.substringAfter('=', "").toIntOrNull()
+            if (k.isEmpty() || v == null) null else k to v
+        }.toMap()
+        set(v) = p.edit().putString("appLimits", v.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+    fun appLimit(pkg: String) = if (enabled && !alwaysFree(pkg)) appLimits[pkg] else null
+    fun appUsedMs(pkg: String) = if (p.getString("aday", "") == today()) p.getLong("a_$pkg", 0L) else 0L
+    fun appLimitReached(pkg: String) = appLimit(pkg)?.let { appUsedMs(pkg) >= it * 60_000L } ?: false
+    fun addAppUsage(pkg: String, ms: Long) {
+        val d = today()
+        val e = p.edit()
+        if (p.getString("aday", "") != d) { // día nuevo: los contadores por app vuelven a cero
+            p.all.keys.filter { it.startsWith("a_") }.forEach { e.remove(it) }
+            e.putString("aday", d)
+            e.putLong("a_$pkg", ms)
+        } else e.putLong("a_$pkg", p.getLong("a_$pkg", 0L) + ms)
+        e.apply()
+    }
+
     /** Paquetes liberados para siempre (p. ej. Maps, música). */
     var exempt: Set<String>
         get() = p.getStringSet("exempt", emptySet())!!.toSet()
@@ -74,7 +108,11 @@ class Blocker(ctx: Context) {
         if (used >= limitMin * 60_000L) e.putString("exceededDay", d)
         e.putLong("s_$pkg", session(pkg) + ms).putLong("seen_$pkg", now)
         e.apply()
+        if (appLimits.containsKey(pkg)) addAppUsage(pkg, ms)
     }
+
+    /** ¿Tiene que estar el servicio en marcha? */
+    val active get() = enabled || phoneLock
 
     // ---- sesión por app ----
     fun session(pkg: String) = p.getLong("s_$pkg", 0L)
@@ -130,7 +168,7 @@ class Blocker(ctx: Context) {
             val b = Blocker(ctx)
             val i = Intent(ctx, BlockerService::class.java)
             try {
-                if (b.enabled && hasUsageAccess(ctx)) {
+                if (b.active && hasUsageAccess(ctx)) {
                     if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
                 } else ctx.stopService(i)
             } catch (_: Exception) { }
@@ -143,6 +181,8 @@ class Blocker(ctx: Context) {
         fun gate(ctx: Context, key: String): Boolean {
             val b = Blocker(ctx)
             val pkg = ComponentName.unflattenFromString(key)?.packageName ?: return false
+            if (b.phoneGate(pkg)) { sync(ctx); ChallengeActivity.phone(ctx, pkg, key); return true }
+            if (b.appLimitReached(pkg)) { sync(ctx); ChallengeActivity.appLimit(ctx, pkg); return true }
             if (!b.controlled(pkg)) return false
             sync(ctx)
             return when {
@@ -177,10 +217,16 @@ class BlockerService : Service() {
         lastTick = System.currentTimeMillis()
         h.post(tick)
         PuzzlePool.refill(this)
+        // al apagar la pantalla el móvil vuelve a quedar "bloqueado" para el bloqueo del móvil
+        registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
+
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (b.phoneLock) b.needPhone = true }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!b.enabled) { stopSelf(); return START_NOT_STICKY }
+        if (!b.active) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == ACTION_GLYPH) {
             // tocar la notificación enciende/apaga la barra de tiempo en el Glyph
             b.glyph = !b.glyph
@@ -190,12 +236,16 @@ class BlockerService : Service() {
         return START_STICKY
     }
 
-    override fun onDestroy() { h.removeCallbacks(tick); super.onDestroy() }
+    override fun onDestroy() {
+        h.removeCallbacks(tick)
+        try { unregisterReceiver(screenOff) } catch (_: Exception) { }
+        super.onDestroy()
+    }
 
     private val tick = object : Runnable {
         override fun run() {
             try { step() } catch (_: Exception) { }
-            if (b.enabled) h.postDelayed(this, 2000) else stopSelf()
+            if (b.active) h.postDelayed(this, 2000) else stopSelf()
         }
     }
 
@@ -209,7 +259,19 @@ class BlockerService : Service() {
         val kg = getSystemService(KeyguardManager::class.java)
         if (!pm.isInteractive || kg.isKeyguardLocked) return
         val pkg = fg ?: return
-        if (!b.controlled(pkg)) { updateNotification(); return }
+        // Punto, teléfono y ajustes nunca se bloquean (hay que poder llamar en una emergencia)
+        if (b.alwaysFree(pkg)) { updateNotification(); return }
+        if (b.phoneGate(pkg)) { launch { ChallengeActivity.phone(this, pkg, null) }; return }
+        if (!b.enabled) return
+        // temporizador especial de esta app
+        if (b.appLimitReached(pkg)) { launch { ChallengeActivity.appLimit(this, pkg) }; return }
+        if (!b.controlled(pkg)) {
+            if (b.appLimit(pkg) != null) {
+                b.addAppUsage(pkg, dt)
+                if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
+            }
+            updateNotification(); return
+        }
 
         // tras más de 5 min fuera, la sesión empieza de cero (salvo que haya un reto pendiente)
         if (!b.isLocked(pkg) && now - b.lastSeen(pkg) > 5 * 60_000L + 5000) b.resetSession(pkg, now)
@@ -220,6 +282,7 @@ class BlockerService : Service() {
             else -> {
                 b.addUsage(pkg, dt, now)
                 if (b.limitReached) launch { ChallengeActivity.limit(this) }
+                else if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
                 else if (b.session(pkg) >= b.intervalMin * 60_000L) {
                     b.lock(pkg)
                     launch { ChallengeActivity.unlock(this, pkg, null) }
@@ -326,5 +389,9 @@ class BlockerService : Service() {
 
 /** Vuelve a arrancar el bloqueador al encender el móvil o al actualizar Punto. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) { Blocker.sync(ctx) }
+    override fun onReceive(ctx: Context, intent: Intent) {
+        // tras reiniciar, el bloqueo del móvil vuelve a pedir problemas
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Blocker(ctx).let { if (it.phoneLock) it.needPhone = true }
+        Blocker.sync(ctx)
+    }
 }

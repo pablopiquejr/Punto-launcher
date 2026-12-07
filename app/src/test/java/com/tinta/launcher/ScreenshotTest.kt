@@ -451,6 +451,42 @@ class ScreenshotTest {
         shot(BlockerSettingsActivity::class.java, "23_ajustes_bloqueo")
     }
 
+    @Test fun z2_bloqueo_movil() {
+        prefs("negro/rejilla"); block(1)
+        challenge("41_bloqueo_movil", android.content.Intent(RuntimeEnvironment.getApplication(), ChallengeActivity::class.java)
+            .putExtra(ChallengeActivity.MODE, ChallengeActivity.PHONE).putExtra(ChallengeActivity.PKG, "com.instagram.android"), 5)
+        block(2)
+        challenge("41b_bloqueo_movil_mate1", android.content.Intent(RuntimeEnvironment.getApplication(), ChallengeActivity::class.java)
+            .putExtra(ChallengeActivity.MODE, ChallengeActivity.PHONE).putExtra(ChallengeActivity.PKG, "com.instagram.android"), 6)
+    }
+    @Test fun z3_especiales() {
+        prefs("negro/rejilla"); block(0)
+        val b = Blocker(RuntimeEnvironment.getApplication())
+        b.appLimits = mapOf("com.google.android.youtube" to 60, "com.instagram.android" to 5)
+        b.phoneLock = true
+        shot(BlockerSettingsActivity::class.java, "42_ajustes_bloqueo2") { a ->
+            a.window.decorView.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+            ((a.window.decorView as android.view.ViewGroup).getChildAt(0)) // nada: captura arriba
+            val sv = findScroll(a.window.decorView); sv?.scrollTo(0, 1600)
+        }
+        shot(BlockerSettingsActivity::class.java, "43_bloqueos_especiales") { a ->
+            BlockerSettingsActivity::class.java.getDeclaredField("page").apply { isAccessible = true }.set(a, "ESPECIALES")
+            BlockerSettingsActivity::class.java.getDeclaredMethod("build").apply { isAccessible = true }.invoke(a)
+        }
+        challenge("44_limite_app", android.content.Intent(RuntimeEnvironment.getApplication(), ChallengeActivity::class.java)
+            .putExtra(ChallengeActivity.MODE, ChallengeActivity.APP_LIMIT).putExtra(ChallengeActivity.PKG, "com.instagram.android"), 1)
+        shot(SettingsActivity::class.java, "45_ajustes_menu")
+        shot(SettingsActivity::class.java, "46_ajustes_pantalla") { a ->
+            SettingsActivity::class.java.getDeclaredField("page").apply { isAccessible = true }.set(a, "PANTALLA")
+            SettingsActivity::class.java.getDeclaredMethod("build").apply { isAccessible = true }.invoke(a)
+        }
+    }
+    private fun findScroll(v: View): android.widget.ScrollView? = when (v) {
+        is android.widget.ScrollView -> v
+        is android.view.ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { findScroll(v.getChildAt(it)) }
+        else -> null
+    }
+
     @Test fun zz_piezas() {
         prefs("negro/rejilla")
         val ctx = RuntimeEnvironment.getApplication()

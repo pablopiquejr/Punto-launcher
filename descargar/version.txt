@@ -1,7 +1,14 @@
-41
-7.34
+42
+7.35
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.35
+- Punto nunca se bloquea a si mismo (ni el telefono ni los ajustes): siempre se puede llamar en una emergencia.
+- Bloqueo del movil (Bienestar > Bloqueos): tras apagar la pantalla, la primera app que abras pide 3 problemas sencillos (cuentas de dos cifras o mate en 1). Con boton LLAMAR siempre a mano.
+- Bloqueos especiales: minutos al dia para apps concretas (p. ej. Google 5 min, YouTube 1 h). Al acabarse, esa app se cierra hasta mañana. Añadir o bajar es gratis; subir o quitar cuesta 3 problemas una sola vez para todos los cambios al guardar.
+- El limite general sigue igual.
+- Ajustes en submenus: cada apartado (Pantalla, Buscador, Teclado, Bienestar, Gestos, Actualizaciones, Emergencia) se abre aparte.
 
 7.34
 - "Te quiero": las mascotas ponen ojos de corazon de verdad (corazon blanco dibujado punto a punto con borde negro, se ve en cualquier cara).

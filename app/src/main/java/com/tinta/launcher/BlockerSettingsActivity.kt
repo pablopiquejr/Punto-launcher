@@ -21,6 +21,10 @@ class BlockerSettingsActivity : Activity() {
     private lateinit var box: LinearLayout
     private var pending: (() -> Unit)? = null
     private var apps: List<App> = emptyList()
+    /** Submenú abierto: null = principal, "ESPECIALES" = temporizadores por app. */
+    private var page: String? = null
+    /** Cambios de los temporizadores por app aún sin guardar (se guardan todos juntos). */
+    private var draft: MutableMap<String, Int>? = null
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
     private fun px(v: Float) = dp(v).toInt()
@@ -53,6 +57,7 @@ class BlockerSettingsActivity : Activity() {
             box.setPadding(px(28f), px(36f) + top, px(28f), px(36f) + bottom); ins
         }
 
+        if (page == "ESPECIALES") { specials(); return }
         box.addView(dots(5f, pal.fg).apply { text = "< BLOQUEO"; accentChars = setOf(0); setOnClickListener { finish() } })
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(22f)))
 
@@ -96,6 +101,20 @@ class BlockerSettingsActivity : Activity() {
         row("PROBLEMAS", listOf("MIXTO", "MATEMATICAS", "AJEDREZ · MATE EN 2")[b.problemKind]) {
             pick("Tipo de problemas", listOf("Mixto", "Matemáticas", "Ajedrez (mate en 2)"), b.problemKind) { b.problemKind = it }
         }
+
+        val specialN = b.appLimits.size
+        row("BLOQUEOS ESPECIALES", if (specialN == 0) "NINGUNO · AÑADIR >" else "$specialN APPS >") {
+            page = "ESPECIALES"; draft = null; build()
+        }
+        para("Tiempo propio para apps concretas: por ejemplo 5 min a Google y 1 hora a YouTube.")
+
+        section("BLOQUEO DEL MOVIL")
+        row("PROBLEMAS AL DESBLOQUEAR", if (b.phoneLock) "SI" else "NO", accent = b.phoneLock && !Blocker.ready(this)) {
+            if (!b.phoneLock) { b.phoneLock = true; Blocker.sync(this); build() }
+            else require(3, "QUITAR EL BLOQUEO DEL MOVIL") { b.phoneLock = false; Blocker.sync(this) }
+        }
+        para("Cada vez que apagas la pantalla, la primera app que abras pide 3 problemas sencillos: cuentas de dos cifras o mate en 1. " +
+            "Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia.")
 
         section("APPS LIBRES")
         box.addView(dots(1.8f, pal.dim).apply { text = "CUENTAN TODAS MENOS ESTAS"; setPadding(0, 0, 0, px(4f)) })
@@ -147,6 +166,70 @@ class BlockerSettingsActivity : Activity() {
                 "APAGAR EL BLOQUEO CUESTA 5"))
             box.addView(dots(1.8f, pal.dim).apply { text = t; setPadding(0, px(8f), 0, 0) })
     }
+
+    // ---------- submenú: temporizadores especiales por app
+    private fun specials() {
+        val saved = b.appLimits
+        val d = draft ?: saved.toMutableMap().also { draft = it }
+        box.addView(dots(5f, pal.fg).apply {
+            text = "< ESPECIALES"; accentChars = setOf(0); fitWidth = true
+            setOnClickListener { back() }
+        }, LinearLayout.LayoutParams(-1, -2))
+        box.addView(View(this), LinearLayout.LayoutParams(-1, px(16f)))
+        para("Minutos al día para apps concretas. Al acabarse, esa app se cierra hasta mañana. El límite general sigue contando aparte.")
+        if (!b.enabled) para("Activa el bloqueo de apps para que estos temporizadores cuenten.", pal.accent)
+
+        section("APPS")
+        for ((pkg, min) in d.entries.sortedBy { labelOf(it.key).lowercase() }) {
+            val used = (b.appUsedMs(pkg) / 60_000L).toInt()
+            val changed = saved[pkg] != min
+            row(labelOf(pkg).uppercase(), "${fmt(min)} · HOY $used MIN" + if (changed) " *" else "", accent = changed) {
+                val opts = LIMITS
+                pick(labelOf(pkg), opts.map { fmt(it).lowercase() + " al día" } + "Quitar el límite", opts.indexOf(min)) { i ->
+                    if (i >= opts.size) d.remove(pkg) else d[pkg] = opts[i]
+                }
+            }
+        }
+        for (pkg in saved.keys - d.keys) row(labelOf(pkg).uppercase(), "SE QUITARA *", accent = true) { d[pkg] = saved[pkg]!!; build() }
+        row("AÑADIR APP", "+ ELEGIR", accent = true) {
+            val candidates = apps.filter { it.component.packageName !in d && !b.alwaysFree(it.component.packageName) }
+                .distinctBy { it.component.packageName }
+            Dialogs.builder(this, pal.isLight).setTitle("¿Qué app?")
+                .setItems(candidates.map { it.label }.toTypedArray()) { _, w ->
+                    val pkg = candidates[w].component.packageName
+                    pick(candidates[w].label, LIMITS.map { fmt(it).lowercase() + " al día" }, -1) { i -> d[pkg] = LIMITS[i] }
+                }
+                .setNegativeButton("Cancelar", null).show()
+        }
+
+        val dirty = d != saved
+        // aflojar (subir un límite o quitarlo) cuesta 3 problemas una sola vez para todos los cambios
+        val relaxes = saved.any { (k, v) -> d[k] == null || d[k]!! > v }
+        box.addView(View(this), LinearLayout.LayoutParams(-1, px(18f)))
+        if (dirty) {
+            row("GUARDAR CAMBIOS", if (relaxes) "3 PROBLEMAS PARA TODO >" else "GUARDAR >", accent = true) {
+                val apply = { b.appLimits = HashMap(d); draft = null }
+                if (relaxes) require(3, "CAMBIAR LOS LIMITES DE APPS") { apply() } else { apply(); build() }
+            }
+            row("DESCARTAR CAMBIOS", "DESHACER") { draft = null; build() }
+        }
+        para("Añadir apps o bajar su tiempo es gratis. Subirlo o quitarlo cuesta 3 problemas, una sola vez para todos los cambios al guardar.")
+    }
+
+    private fun para(t: String, color: Int = pal.dim) {
+        box.addView(DotParagraph(this).apply { text = t; dot = dp(1.5f); this.color = color; setPadding(0, px(8f), 0, px(4f)) },
+            LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun fmt(min: Int) = if (min >= 60 && min % 60 == 0) "${min / 60} H" else if (min > 60) "${min / 60} H ${min % 60} MIN" else "$min MIN"
+
+    private fun back() {
+        if (page == null) { finish(); return }
+        page = null; draft = null; build()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { back() }
 
     private fun labelOf(pkg: String) = apps.firstOrNull { it.component.packageName == pkg }?.label
         ?: try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
@@ -216,6 +299,8 @@ class BlockerSettingsActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2))
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }
+
+    private val LIMITS = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120, 180)
 
     private fun pick(title: String, items: List<String>, selected: Int, onPick: (Int) -> Unit) {
         Dialogs.builder(this, pal.isLight).setTitle(title)
