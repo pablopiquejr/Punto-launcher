@@ -1,7 +1,10 @@
-51
-7.44
+52
+7.45
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.45
+- La notificacion del bloqueo muestra la suma de todas las apps para el limite general ("Todas: 45 min de 1 h · quedan 15 min") y debajo lo que llevas hoy en la app que estas usando ("YouTube: 20 min de 1 h", o "12 min hoy" si no tiene temporizador).
 
 7.44
 - Quitado el boton LLAMAR de la pantalla de problemas: para seguir hay que resolverlos (o SALIR a Punto).

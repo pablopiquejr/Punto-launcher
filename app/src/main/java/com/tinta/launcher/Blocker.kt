@@ -110,7 +110,7 @@ class Blocker(ctx: Context) {
         }
         e.putLong("s_$pkg", session(pkg) + ms).putLong("seen_$pkg", now)
         e.apply()
-        if (appLimits.containsKey(pkg)) addAppUsage(pkg, ms)
+        addAppUsage(pkg, ms) // uso de hoy de cada app (para su temporizador y para la notificación)
     }
 
     /** ¿Tiene que estar el servicio en marcha? */
@@ -206,7 +206,9 @@ class BlockerService : Service() {
     private var lastQuery = 0L
     private var lastTick = 0L
     private var lastLaunch = 0L
-    private var lastNotified = -1
+    private var lastNotified = ""
+    /** Última app (no libre) que estuvo delante: la notificación muestra su tiempo de hoy. */
+    private var shownApp: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -231,7 +233,7 @@ class BlockerService : Service() {
         if (intent?.action == ACTION_GLYPH) {
             // tocar la notificación enciende/apaga la barra de tiempo en el Glyph
             b.glyph = !b.glyph
-            lastNotified = -1
+            lastNotified = ""
             updateNotification()
         }
         return START_STICKY
@@ -260,17 +262,16 @@ class BlockerService : Service() {
         val kg = getSystemService(KeyguardManager::class.java)
         if (!pm.isInteractive || kg.isKeyguardLocked) return
         val pkg = fg ?: return
+        if (!b.alwaysFree(pkg)) shownApp = pkg
         // Punto, teléfono y ajustes nunca se bloquean (hay que poder llamar en una emergencia)
         if (b.alwaysFree(pkg)) { updateNotification(); return }
         if (b.phoneGate(pkg)) { launch { ChallengeActivity.phone(this, pkg, null) }; return }
         if (!b.enabled) return
         // temporizador especial de esta app
         if (b.appLimitReached(pkg)) { launch { ChallengeActivity.appLimit(this, pkg) }; return }
-        if (!b.controlled(pkg)) {
-            if (b.appLimit(pkg) != null) {
-                b.addAppUsage(pkg, dt)
-                if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
-            }
+        if (!b.controlled(pkg)) { // app libre: no suma al total, pero se apunta su tiempo
+            b.addAppUsage(pkg, dt)
+            if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
             updateNotification(); return
         }
 
@@ -327,6 +328,21 @@ class BlockerService : Service() {
         else startForeground(1, n)
     }
 
+    private fun label(pkg: String) = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) { pkg }
+
+    private fun fmtMin(m: Int) = if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+
+    /** Línea de la app actual: "Instagram: 12 de 30 min" (o "12 min hoy" si no tiene temporizador). */
+    private fun appLine(): String? {
+        val pkg = shownApp ?: return null
+        val used = (b.appUsedMs(pkg) / 60_000L).toInt()
+        val lim = b.appLimit(pkg)
+        val tail = if (!b.controlled(pkg) && lim == null) " (libre)" else ""
+        return "${label(pkg)}: " + (if (lim != null) "${fmtMin(used)} de ${fmtMin(lim)}" else "${fmtMin(used)} hoy") + tail
+    }
+
     private fun notification(): Notification {
         // tocar la notificación = encender/apagar el tiempo restante en el Glyph
         val pi = PendingIntent.getService(this, 0, Intent(this, BlockerService::class.java).setAction(ACTION_GLYPH),
@@ -338,8 +354,8 @@ class BlockerService : Service() {
             @Suppress("DEPRECATION")
             val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH_LIVE) else Notification.Builder(this)
             nb.setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(if (left > 0) "Quedan $left min de uso" else "Límite de hoy pasado: problemas al abrir apps")
-                .setContentText("Hoy $used de ${b.limitMin} min · toca para quitarlo del Glyph")
+                .setContentTitle("Todas: ${fmtMin(b.usedMin)} de ${fmtMin(b.limitMin)}" + if (left > 0) " · quedan ${fmtMin(left)}" else " · límite pasado")
+                .setContentText((appLine()?.let { "$it · " } ?: "") + "toca para quitarlo del Glyph")
                 .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).setShowWhen(false)
                 .setCategory(Notification.CATEGORY_PROGRESS)
             if (Build.VERSION.SDK_INT >= 36) {
@@ -358,8 +374,8 @@ class BlockerService : Service() {
         @Suppress("DEPRECATION")
         val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
         return nb.setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Hoy ${b.usedMin} de ${b.limitMin} min · quedan $left")
-            .setContentText("Toca para ver el tiempo restante en el Glyph")
+            .setContentTitle("Todas: ${fmtMin(b.usedMin)} de ${fmtMin(b.limitMin)}" + if (left > 0) " · quedan ${fmtMin(left)}" else " · límite pasado")
+            .setContentText(appLine() ?: "Toca para ver el tiempo restante en el Glyph")
             .setOngoing(true).setContentIntent(pi).setShowWhen(false)
             .build()
     }
@@ -375,8 +391,10 @@ class BlockerService : Service() {
     }
 
     private fun updateNotification() {
-        if (b.usedMin == lastNotified) return
-        lastNotified = b.usedMin
+        // se repinta solo si cambia algo que se ve: minutos totales, app delante o sus minutos
+        val key = "${b.usedMin}|$shownApp|${shownApp?.let { b.appUsedMs(it) / 60_000L }}"
+        if (key == lastNotified) return
+        lastNotified = key
         try { getSystemService(NotificationManager::class.java).notify(1, notification()) } catch (_: Exception) { }
     }
 
