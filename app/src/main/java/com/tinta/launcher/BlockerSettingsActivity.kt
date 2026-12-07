@@ -58,7 +58,7 @@ class BlockerSettingsActivity : Activity() {
         }
 
         if (page == "ESPECIALES") { specials(); return }
-        box.addView(dots(5f, pal.fg).apply { text = "< BLOQUEO"; accentChars = setOf(0); setOnClickListener { finish() } })
+        box.addView(dots(5f, pal.fg).apply { text = "< BIENESTAR"; accentChars = setOf(0); fitWidth = true; setOnClickListener { finish() } })
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(22f)))
 
         // uso de hoy, grande

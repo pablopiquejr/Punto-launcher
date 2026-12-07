@@ -196,14 +196,18 @@ class SettingsActivity : Activity() {
                 accent = kbState < 2, info = "Usa el teclado de puntos de Punto también en el resto de apps.") { Keyboard.makeDefault(this) }
 
         }
-        section("BIENESTAR", "LIMITE DE USO, PAUSAS, BLOQUEO DEL MOVIL Y TEMPORIZADORES POR APP") {
+        // Bienestar va directo a su pantalla (antes había que tocar dos veces)
+        if (page == null) {
             val blk = Blocker(this)
-            row("BLOQUEO DE APPS", if (!blk.enabled) "NO" else if (!Blocker.ready(this)) "SI · FALTAN PERMISOS" else "HOY ${blk.usedMin} DE ${blk.limitMin} MIN",
-                accent = blk.enabled && (blk.limitReached || !Blocker.ready(this)),
-                info = "Límite diario y pausas con problemas de ajedrez o mates para las apps que elijas.") {
+            val st = when {
+                !blk.enabled && !blk.phoneLock -> "APAGADO"
+                (blk.enabled || blk.phoneLock) && !Blocker.ready(this) -> "FALTAN PERMISOS"
+                blk.enabled -> "HOY ${blk.usedMin} DE ${blk.limitMin} MIN"
+                else -> "BLOQUEO DEL MOVIL"
+            }
+            nav("BIENESTAR", "$st · LIMITE DE USO, PAUSAS, BLOQUEO DEL MOVIL Y TEMPORIZADORES POR APP") {
                 startActivity(Intent(this, BlockerSettingsActivity::class.java))
             }
-
         }
         section("GESTOS", "QUE ABRE DESLIZAR O TOCAR LA HORA") {
             row("DESLIZAR <", appName(cfg.swipeLeft), info = "App que se abre al deslizar el dedo hacia la izquierda en inicio.") {

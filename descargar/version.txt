@@ -1,7 +1,10 @@
-46
-7.39
+47
+7.40
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.40
+- Ajustes > Bienestar abre directamente todas las opciones de bloqueo (antes habia que tocar dos veces). El estado de hoy sale en el menu y arriba del todo dentro.
 
 7.39
 - Bloqueo del movil con uso libre al dia (de serie 2 h; opciones de nada a 5 h). Mientras no lo gastes el movil va normal; al gastarlo, cada vez que enciendes la pantalla la primera app pide los problemas sencillos.
