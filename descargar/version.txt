@@ -1,7 +1,10 @@
-43
-7.36
+44
+7.37
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.37
+- Hora centrada en la cuadricula: vuelve la columna de los dos puntos y estos son una linea fina (1 de ancho, 2 de alto) justo en el centro.
 
 7.36
 - Menu de ajustes: cada apartado con su nombre corto en blanco y debajo, en gris y mas pequeña, la explicacion de lo que contiene.

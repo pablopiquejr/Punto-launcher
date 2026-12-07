@@ -156,8 +156,8 @@ class DotTextView(ctx: Context) : View(ctx) {
 
     private var dotDrawn = 6f
     private val charW get() = (DotFont.W + 1) * dotDrawn
-    /** Los dos puntos usan una columna menos (celda de 4) para que sus 2 puntos de ancho queden centrados. */
-    private fun narrow(ch: Char) = ch == ':'
+    /** Caracteres con celda más estrecha (ahora ninguno: los dos puntos van centrados en su celda de 5). */
+    @Suppress("UNUSED_PARAMETER") private fun narrow(ch: Char) = false
     private fun narrowCount(t: CharSequence) = t.count { narrow(it) }
 
     /** 0 izquierda, 1 centro, 2 derecha */
