@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Icono de la barra de estado: el mismo ">" de puntos y el punto del logo (ic_fg), en blanco -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFF" android:pathData="M5,6 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 M9,10 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 M13,14 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 M9,18 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0 M17,18 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M1.56,4.80 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0 M5.16,8.40 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0 M8.76,12.00 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0 M5.16,15.60 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0 M1.56,19.20 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0 M19.56,19.20 a1.44,1.44 0 1,0 2.88,0 a1.44,1.44 0 1,0 -2.88,0" />
 </vector>

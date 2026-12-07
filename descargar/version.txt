@@ -1,7 +1,10 @@
-55
-7.50
+56
+7.51
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.51
+- El icono de la barra de estado (el de las notificaciones de Punto) ahora es igual que el logo: el ">" de puntos con el punto abajo a la derecha.
 
 7.50
 - Los nombres de apps con caracteres raros (espacios especiales o invisibles, comillas y guiones tipográficos, emojis…), como Trade Republic, ya se ven con la letra de puntos. Solo los alfabetos que no tiene la matriz (chino, cirílico…) siguen con letra normal.
