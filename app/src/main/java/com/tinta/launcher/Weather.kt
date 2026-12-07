@@ -96,21 +96,8 @@ object WeatherRepo {
         } catch (_: Exception) { }
     }
 
-    /** Abre la app del tiempo elegida, la de Nothing, u otra que parezca del tiempo. */
-    fun openApp(ctx: Context): Boolean {
-        val cfg = Config(ctx)
-        if (cfg.weatherApp.isNotEmpty() && Apps.launch(ctx, cfg.weatherApp)) return true
-        val pm = ctx.packageManager
-        val candidates = listOf(NOTHING_WEATHER, "com.google.android.apps.weather", "com.sec.android.daemonapp",
-            "com.miui.weather2", "com.oneplus.weather", "com.coloros.weather2", "com.huawei.android.totemweather")
-        for (pkg in candidates) {
-            pm.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true }
-        }
-        val any = Apps.load(ctx).firstOrNull { a ->
-            DotFont.normalize(a.label).let { it.contains("TIEMPO") || it.contains("WEATHER") || it.contains("CLIMA") }
-        }
-        return any != null && Apps.launch(ctx, any.key)
-    }
+    /** Abre la app del tiempo elegida o la del móvil (ver [SystemApps]). */
+    fun openApp(ctx: Context): Boolean = SystemApps.openWeather(ctx)
 }
 
 /**

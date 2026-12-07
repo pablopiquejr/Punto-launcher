@@ -1,7 +1,10 @@
-53
-7.48
+54
+7.49
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.49
+- Tocar el tiempo o la hora funciona en cualquier Android, no solo en Nothing: detecta la app del tiempo y el reloj de fábrica (Pixel, Samsung, Xiaomi, OPPO, realme, OnePlus, vivo, Huawei, Honor, Motorola…) o la busca por su nombre. Si el móvil no trae app del tiempo, abre la previsión en el buscador. Sigues pudiendo elegir otra en Ajustes.
 
 7.48
 - En la lista de apps del buscador (p. ej. RECIENTES) ya puedes desplazarte arriba y abajo sin que se cierre: deslizar hacia abajo solo cierra si la lista ya está arriba del todo.

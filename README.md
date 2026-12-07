@@ -38,8 +38,9 @@ Luego pulsa Inicio y elige **Punto** como launcher predeterminado.
 ## Tiempo en el fondo (opcional)
 Ajustes › Tiempo en el fondo. Pide ubicación aproximada y consulta el tiempo actual en Open-Meteo
 (coordenadas redondeadas a ~1 km, cada 30 min como mucho). Muestra un icono de puntos animado
-(sol, luna, nubes, lluvia, tormenta, nieve o niebla) con la temperatura. Al tocarlo abre Nothing Weather
-(`com.nothing.weather`) o la app del tiempo que elijas.
+(sol, luna, nubes, lluvia, tormenta, nieve o niebla) con la temperatura. Al tocarlo abre la app del tiempo que elijas
+o, en automático, la de tu móvil (Nothing, Pixel, Samsung, Xiaomi, OPPO, vivo, Huawei, Motorola…; si no hay,
+la busca por su nombre y, en último caso, abre la previsión en el buscador). La hora hace lo mismo con el reloj.
 
 ## Teclado de puntos
 Punto incluye un teclado propio con teclas de matriz de puntos y los colores del fondo elegido.

@@ -92,7 +92,7 @@ class Config(ctx: Context) {
     var weather: Boolean
         get() = p.getBoolean("weather", false)
         set(v) = edit { putBoolean("weather", v) }
-    /** Vacío = app del tiempo de Nothing (o la que se encuentre) */
+    /** Vacío = la app del tiempo del móvil, la que se encuentre */
     var weatherApp: String
         get() = p.getString("weatherApp", "")!!
         set(v) = edit { putString("weatherApp", v) }
@@ -181,23 +181,8 @@ object Apps {
         return load(ctx).firstOrNull { it.key == key }?.label
     }
 
-    /** Abre la app del reloj: la elegida en ajustes, o la que gestiona las alarmas, o una conocida. */
-    fun openClock(ctx: Context) {
-        val cfg = Config(ctx)
-        if (cfg.clockApp.isNotEmpty() && launch(ctx, cfg.clockApp)) return
-        val pm = ctx.packageManager
-        val pkg = pm.resolveActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName
-        val known = listOf(pkg, "com.google.android.deskclock", "com.android.deskclock",
-            "com.sec.android.app.clockpackage", "com.oneplus.deskclock", "com.miui.clock",
-            "com.coloros.alarmclock", "com.huawei.deskclock", "com.nothing.deskclock")
-        for (k in known.filterNotNull()) {
-            if (k == "android") continue
-            pm.getLaunchIntentForPackage(k)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return }
-        }
-        try {
-            ctx.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { }
-    }
+    /** Abre la app del reloj elegida o la del móvil (ver [SystemApps]). */
+    fun openClock(ctx: Context) { SystemApps.openClock(ctx) }
 }
 
 object HomeRole {

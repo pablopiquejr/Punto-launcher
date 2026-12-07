@@ -154,9 +154,9 @@ class SettingsActivity : Activity() {
                 } else cfg.weather = false
                 build()
             }
-            if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "NOTHING WEATHER" else appName(cfg.weatherApp),
-                info = "App que se abre al tocar el icono del tiempo.") {
-                pickApp("Al tocar el tiempo abrir…", noneLabel = "Nothing Weather (automático)") { cfg.weatherApp = it }
+            if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "AUTO" else appName(cfg.weatherApp),
+                info = "App que se abre al tocar el tiempo. En automático usa la del tiempo de tu móvil (Nothing, Pixel, Samsung, Xiaomi…).") {
+                pickApp("Al tocar el tiempo abrir…", noneLabel = "La del tiempo del móvil (automático)") { cfg.weatherApp = it }
             }
             row("APPS EN INICIO", "${cfg.homeCount}", info = "Cuántas apps fijadas caben en la pantalla de inicio.") {
                 val nums = (1..12).map { "$it" }
@@ -215,8 +215,8 @@ class SettingsActivity : Activity() {
             row("DESLIZAR >", appName(cfg.swipeRight), info = "App que se abre al deslizar el dedo hacia la derecha en inicio.") {
                 pickApp("Deslizar a la derecha abre…") { cfg.swipeRight = it }
             }
-            row("TOCAR LA HORA", if (cfg.clockApp.isEmpty()) "RELOJ (AUTO)" else appName(cfg.clockApp),
-                info = "App que se abre al tocar la hora.") {
+            row("TOCAR LA HORA", if (cfg.clockApp.isEmpty()) "AUTO" else appName(cfg.clockApp),
+                info = "App que se abre al tocar la hora. En automático usa el reloj de tu móvil.") {
                 pickApp("Al tocar la hora abrir…", noneLabel = "Reloj del sistema (automático)") { cfg.clockApp = it }
             }
 
