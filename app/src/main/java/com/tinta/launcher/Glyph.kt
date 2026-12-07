@@ -13,6 +13,8 @@ import android.os.BatteryManager
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -583,13 +585,22 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
                 0 -> if (cat) { tmp.fe(cx, cy, 1.8f, 2.1f, 1f); tmp.fe(cx, cy + 0.3f, 0.9f, 1f, 0f) } // pupila dentro del ojo
                      else {
                          tmp.fe(cx, cy, r, r, l)
-                         // ojo oscuro con brillo dentro: así mira tierno y no da miedo
-                         if (l < 0.5f) { tmp.put(Math.round(cx - 0.6f), Math.round(cy - 0.6f), 1f) }
+                         // siempre un puntito dentro (brillo en los ojos oscuros, pupila en los claros): no inquieta
+                         tmp.put(Math.round(cx - 0.6f), Math.round(cy - 0.6f), if (l < 0.5f) 1f else 0f)
                      }
                 1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
                 2 -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
-                3 -> tmp.fill(1f) { x, y -> // corazón relleno y brillante (oscuro daba miedo)
-                    val X = (x - cx) / 1.7f; val Y = -(y - cy) / 1.7f; val q = X * X + Y * Y - 1f; q * q * q - X * X * Y * Y * Y <= 0f }
+                3 -> { // ojos de corazón dibujados punto a punto (5×4) para que se lea bien la forma
+                    val hx = if (cx < 12f) floor(cx).toInt() else ceil(cx).toInt()
+                    val hy = Math.round(cy - 1.5f)
+                    // corazón blanco con borde negro: se distingue sobre cualquier cara (clara u oscura)
+                    for (j in -1..4) for (i in -1..5) {
+                        val near = (-1..1).any { dj -> (-1..1).any { di ->
+                            HEART.getOrNull(j + dj)?.getOrNull(i + di) == '#' } }
+                        if (near) tmp.put(hx - 2 + i, hy + j, 0f)
+                    }
+                    HEART.forEachIndexed { j, row -> row.forEachIndexed { i, ch -> if (ch == '#') tmp.put(hx - 2 + i, hy + j, 1f) } }
+                }
                 4 -> { tmp.fill(l) { x, y -> abs(hypot(x - cx, y - cy) - 1.9f) <= 0.55f }; tmp.put(Math.round(cx), Math.round(cy), l) }
                 5 -> { tmp.fl(cx - 1.4f, cy - 1.4f, cx + 1.4f, cy + 1.4f, l, 0.45f); tmp.fl(cx - 1.4f, cy + 1.4f, cx + 1.4f, cy - 1.4f, l, 0.45f) }
                 else -> { tmp.fl(cx - 1.6f, cy, cx + 1.6f, cy, l); tmp.fe(cx, cy + 0.9f, 1f, 0.6f, l) }
@@ -649,7 +660,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
                 tmp.fe(5f, 5f, 3f, 3f, 0.35f); tmp.fe(19f, if (twitch) 4f else 5f, 3f, 3f, 0.35f)
                 tmp.fe(12f, 13.5f, 9.5f, 8.5f, 1f)
                 tmp.fe(8f, 12.5f, 2.6f, 3.2f, 0.3f); tmp.fe(16f, 12.5f, 2.6f, 3.2f, 0.3f)
-                eye(8.2f, 12f, eL, 1f, 0.95f); eye(15.8f, 12f, eR, 1f, 0.95f)
+                eye(8.2f, 12f, eL, 1f, 1.3f); eye(15.8f, 12f, eR, 1f, 1.3f)
                 tmp.fe(12f, 16.5f, 1.8f, 1.2f, 0.3f)
                 tmp.fl(12f, 17.5f, 12f, 18.5f, 0.3f, 0.4f); tmp.fl(12f, 18.5f, 10.5f, 19.3f, 0.3f, 0.4f); tmp.fl(12f, 18.5f, 13.5f, 19.3f, 0.3f, 0.4f)
                 mx = 12f; my = 19.5f; ml = 0.3f
@@ -738,6 +749,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     }
 
     companion object {
+        private val HEART = listOf(".#.#.", "#####", ".###.", "..#..")
         /** Solo para las pruebas: hora fija (de día la mascota no se duerme). */
         var hourForTests: Int? = null
         val FACES = listOf("FELIZ", "GUIÑO", "SORPRESA", "TRISTE", "ENFADO", "AMOR", "DORMIDO", "LENGUA")

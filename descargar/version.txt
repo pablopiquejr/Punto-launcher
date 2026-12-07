@@ -1,7 +1,11 @@
-40
-7.33
+41
+7.34
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.34
+- "Te quiero": las mascotas ponen ojos de corazon de verdad (corazon blanco dibujado punto a punto con borde negro, se ve en cualquier cara).
+- Ojos normales siempre con un puntito dentro (blanco en los ojos oscuros, negro en los claros como el panda): ya no inquietan.
 
 7.33
 - Los dos puntos de la hora vuelven a 2 puntos de ancho; su hueco tiene una columna menos para que queden centrados.
