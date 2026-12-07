@@ -737,6 +737,9 @@ class MainActivity : Activity() {
                     return true
                 }
                 if (abs(dy) > abs(dx) && abs(dy) > dp(60f)) {
+                    // En el buscador la lista se desplaza arriba y abajo: deslizar hacia abajo solo cierra
+                    // si el gesto empezó con la lista ya arriba del todo (si no, es scroll, no cerrar)
+                    if (searching && dy > 0 && !topAtDown) return false
                     if (dy > 0) { if (isKeyboardOpen()) hideKeyboard() else expandNotifications(); return true }
                     // Hacia arriba abre el buscador, salvo si empieza en el borde de abajo (ese gesto es del sistema)
                     // o si ya estás buscando (entonces el gesto desplaza la lista)
@@ -802,8 +805,13 @@ class MainActivity : Activity() {
         return lpFired
     }
 
+    /** ¿Estaba la lista arriba del todo al poner el dedo? */
+    private var topAtDown = true
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         lastRawY = ev.rawY
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN)
+            topAtDown = !::scroll.isInitialized || !scroll.canScrollVertically(-1)
         if (dragRow != null) { // arrastrando un acceso: sin gestos, la fila sigue al dedo
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> dragMove(ev.rawY)
@@ -850,8 +858,11 @@ class MainActivity : Activity() {
         input.clearFocus()
     }
 
-    private fun isKeyboardOpen(): Boolean =
-        Build.VERSION.SDK_INT >= 30 && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+    /** Solo para pruebas: Robolectric no sabe si el teclado está abierto. */
+    internal var keyboardOpenForTest: Boolean? = null
+
+    private fun isKeyboardOpen(): Boolean = keyboardOpenForTest ?: (
+        Build.VERSION.SDK_INT >= 30 && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true)
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 

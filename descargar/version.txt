@@ -1,7 +1,10 @@
-52
-7.47
+53
+7.48
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.48
+- En la lista de apps del buscador (p. ej. RECIENTES) ya puedes desplazarte arriba y abajo sin que se cierre: deslizar hacia abajo solo cierra si la lista ya está arriba del todo.
 
 7.47
 - Las pausas por tiempo de uso de una app saltan cada X minutos aunque no cierres la app (a los 15, 30, 45, 60…): Android a veces apunta tarde que vuelves a la app y Punto dejaba de contarla; ahora relee los últimos 30 s.

@@ -537,4 +537,28 @@ class ScreenshotTest {
         save(a, "26_deslizar_arriba")
         ctrl.pause().stop().destroy()
     }
+
+    @Test fun zz_scroll_en_buscador_no_cierra() {
+        prefs("negro/rejilla")
+        val ctrl = Robolectric.buildActivity(MainActivity::class.java)
+        val a = ctrl.setup().get()
+        save(a, "x")
+        MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(a)
+        swipeUp(a, 1600f, 700f) // abre el buscador (lista de apps)
+        val edit = findEdit(a.window.decorView)!!
+        org.junit.Assert.assertTrue(edit.hasFocus())
+        a.keyboardOpenForTest = true // deslizar hacia abajo oculta el teclado → sin texto, se cerraba el buscador
+        val sv = MainActivity::class.java.getDeclaredField("scroll").apply { isAccessible = true }.get(a) as android.widget.ScrollView
+        sv.measure(View.MeasureSpec.makeMeasureSpec(sv.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(sv.height, View.MeasureSpec.EXACTLY))
+        org.junit.Assert.assertTrue("la lista debe poder desplazarse", sv.canScrollVertically(1))
+        sv.scrollTo(0, 400)
+        swipeUp(a, 900f, 1900f) // dedo hacia abajo con la lista a media altura: es scroll
+        org.junit.Assert.assertTrue("deslizar hacia abajo dentro de la lista no cierra", edit.hasFocus())
+        swipeUp(a, 1900f, 900f) // y hacia arriba tampoco
+        org.junit.Assert.assertTrue(edit.hasFocus())
+        sv.scrollTo(0, 0)
+        swipeUp(a, 900f, 1900f) // ya arriba del todo: ahora sí cierra
+        org.junit.Assert.assertFalse(edit.hasFocus())
+        ctrl.pause().stop().destroy()
+    }
 }
