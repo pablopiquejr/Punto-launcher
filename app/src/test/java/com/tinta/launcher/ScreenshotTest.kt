@@ -561,4 +561,24 @@ class ScreenshotTest {
         org.junit.Assert.assertFalse(edit.hasFocus())
         ctrl.pause().stop().destroy()
     }
+
+    @Test fun a9_vida_elegir_figura() {
+        prefs("negro/rejilla")
+        val ctrl = Robolectric.buildActivity(LifeActivity::class.java).setup()
+        val a = ctrl.get()
+        val cls = LifeActivity::class.java
+        val btn = cls.getDeclaredField("figBtn").apply { isAccessible = true }.get(a) as DotTextView
+        org.junit.Assert.assertEquals("+ PLANEADOR", btn.text.toString())
+        // elegir la última de la lista (como si se tocara en el desplegable)
+        val last = Life.figures.size - 1
+        cls.getDeclaredField("figIdx").apply { isAccessible = true }.setInt(a, last)
+        btn.text = "+ " + Life.figures[last].first
+        val board = cls.getDeclaredField("board").apply { isAccessible = true }.get(a)
+        val cells = board.javaClass.getDeclaredField("cells").apply { isAccessible = true }.get(board) as BooleanArray
+        btn.performClick(); btn.performClick()
+        org.junit.Assert.assertTrue(cells.count { it } > Life.figures[last].second.size) // dos copias (pueden solaparse algo)
+        org.junit.Assert.assertEquals("+ PENTADECATLON", btn.text.toString()) // no cambia sola al añadir
+        save(a, "37b_vida_figura")
+        ctrl.pause().stop().destroy()
+    }
 }

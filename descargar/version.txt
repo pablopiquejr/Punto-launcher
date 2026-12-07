@@ -1,7 +1,10 @@
-58
-7.53
+59
+7.54
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.54
+- Juego de la vida: el botón "+" añade la figura que se ve en él (las veces que quieras) y CAMBIAR abre la lista de figuras, con qué hace cada una, para elegir otra. Antes cada "+" pasaba sola a la siguiente.
 
 7.53
 - Animales nuevos en el creador de fondos: dibujos de puntos grandes y sencillos, un punto de la rejilla por cada píxel (llama, gato, perro, ciervo, búho, ballena, conejo, tortuga, pájaros y peces), con colas, alas y patas que se mueven.

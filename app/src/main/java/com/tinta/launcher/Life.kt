@@ -130,6 +130,16 @@ object Life {
         }
     }
 
+    /** Qué hace cada figura de [figures], en el mismo orden. */
+    val figureInfo = listOf(
+        "nave pequeña que avanza en diagonal",
+        "nave que cruza en horizontal",
+        "oscilador grande (late cada 3 pasos)",
+        "crece mucho durante un buen rato",
+        "caótica: tarda en calmarse",
+        "oscilador alargado (15 pasos)",
+    )
+
     /** Figuras clásicas para poner de un toque: (nombre, celdas x,y). */
     val figures: List<Pair<String, List<Pair<Int, Int>>>> by lazy {
         val pulsar = ArrayList<Pair<Int, Int>>()
@@ -196,8 +206,10 @@ class LifeActivity : Activity() {
         row1.addView(btn("AZAR") { stop(); board.randomize(); board.invalidate() })
         row1.addView(btn("BORRAR") { stop(); board.cells.fill(false); board.invalidate() })
         val row2 = LinearLayout(this)
-        figBtn = btn("+ " + Life.figures[0].first) { stop(); board.stamp(Life.figures[figIdx].second); figIdx = (figIdx + 1) % Life.figures.size; figBtn.text = "+ " + Life.figures[figIdx].first }
+        // un botón añade la figura elegida y el otro abre la lista para cambiarla
+        figBtn = btn("+ " + Life.figures[figIdx].first) { stop(); board.stamp(Life.figures[figIdx].second) }
         row2.addView(figBtn)
+        row2.addView(btn("CAMBIAR", true) { pickFigure() })
         bar.addView(row1); bar.addView(row2)
         bar.addView(btn("USAR DE FONDO >", true) { use() })
         root.addView(bar, FrameLayout.LayoutParams(-1, -2).apply { gravity = android.view.Gravity.BOTTOM })
@@ -211,6 +223,16 @@ class LifeActivity : Activity() {
     }
 
     private fun accent(v: DotTextView) { v.accent = pal.accent }
+
+    /** Lista de figuras: la elegida se queda en el botón "+" para añadirla las veces que quieras. */
+    private fun pickFigure() {
+        val names = Life.figures.mapIndexed { i, f -> (if (i == figIdx) "● " else "   ") + f.first + " — " + Life.figureInfo[i] }
+        Dialogs.builder(this, pal.isLight).setTitle("Figura para añadir")
+            .setItems(names.toTypedArray()) { _, w ->
+                figIdx = w
+                figBtn.text = "+ " + Life.figures[w].first
+            }.show()
+    }
 
     private fun togglePlay() { if (sim != null) stop() else play() }
 
