@@ -241,7 +241,8 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         val text = DotFont.normalize(label.ifEmpty { Glyph.toys[toy].name })
         val ld = labelDot
         val tw = text.length * (DotFont.W + 1) * ld - ld
-        var lx = when (align) { 0 -> 0f; 1 -> (width - tw) / 2f; else -> width - tw - 2 * d }
+        // centrada bajo la matriz (sin salirse de la vista si el texto es más ancho que ella)
+        var lx = (x0 + (iconW - tw) / 2f).coerceIn(0f, maxOf(0f, width - tw))
         var ly = y0 + iconW + 8 * d
         if (active) { lx += LedGrid.shift(loc[0] + lx + ld / 2, LedGrid.ox, ld); ly += LedGrid.shift(loc[1] + ly + ld / 2, LedGrid.oy, ld) }
         paint.color = if (label.isNotEmpty() && t0 != 0L && toy in listOf(0, 1, 2, 3, 5)) fg else dim

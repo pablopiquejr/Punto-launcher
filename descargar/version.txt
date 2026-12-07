@@ -1,7 +1,10 @@
-35
-7.28
+36
+7.29
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.29
+- El texto bajo la mascota/juguete (nombre o resultado) va siempre centrado bajo la matriz, tambien en las disposiciones izquierda y derecha.
 
 7.28
 - Ojos de corazon (emocion "te quiero") rellenos y brillantes en todas las mascotas: ya no dan miedo.
