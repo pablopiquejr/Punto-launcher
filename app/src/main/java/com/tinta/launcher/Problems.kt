@@ -32,16 +32,32 @@ object Problems {
     fun mateInOne(rnd: Random = Random.Default): Problem.Chess =
         ChessEngine.mateInOne(rnd).let { Problem.Chess(it.board, it.solution, "MUEVE ESTA PIEZA", moves = 1) }
 
-    /** Una sola operación con números de dos cifras (para el bloqueo del móvil). */
-    fun mathEasy(rnd: Random = Random.Default): Problem.Math = when (rnd.nextInt(4)) {
+    /**
+     * Una sola operación con números de dos cifras (para el bloqueo del móvil).
+     * La pista ayuda a partir la cuenta pero nunca da el resultado.
+     */
+    fun mathEasy(rnd: Random = Random.Default): Problem.Math {
+        val p = mathEasyRaw(rnd)
+        // si por casualidad algún número de la pista coincide con el resultado, pista sin números
+        val leaks = Regex("\\d+").findAll(p.hint).any { it.value.toInt() == p.answer }
+        return if (!leaks) p else p.copy(hint = when {
+            '+' in p.text -> "SUMA LAS DECENAS"
+            '-' in p.text -> "RESTA LAS DECENAS"
+            '×' in p.text -> "DECENAS Y UNIDADES"
+            else -> "PRUEBA CON EL 10"
+        })
+    }
+
+    private fun mathEasyRaw(rnd: Random): Problem.Math = when (rnd.nextInt(4)) {
         0 -> { val a = r(rnd, 12, 89); val b = r(rnd, 12, 89)
-            Problem.Math("$a + $b", a + b, "PRIMERO ${a / 10 * 10} + $b = ${a / 10 * 10 + b}") }
+            Problem.Math("$a + $b", a + b, "${a / 10 * 10} + ${b / 10 * 10} Y ${a % 10} + ${b % 10}") }
         1 -> { val b = r(rnd, 11, 79); val a = b + r(rnd, 6, 98 - b).coerceAtLeast(6)
-            Problem.Math("$a - $b", a - b, "PRIMERO $a - ${b / 10 * 10} = ${a - b / 10 * 10}") }
+            Problem.Math("$a - $b", a - b, "QUITA ${b / 10 * 10} Y LUEGO ${b % 10}") }
         2 -> { val a = r(rnd, 12, 39); val b = r(rnd, 2, 6)
-            Problem.Math("$a × $b", a * b, "PRIMERO ${a / 10 * 10} × $b = ${a / 10 * 10 * b}") }
+            Problem.Math("$a × $b", a * b,
+                if (a % 10 == 0) "${a / 10} × $b Y AÑADE 0" else "${a / 10 * 10} × $b MAS ${a % 10} × $b") }
         else -> { val b = r(rnd, 2, 6); val q = r(rnd, 11, 19)
-            Problem.Math("${b * q} ÷ $b", q, "$b × 10 = ${b * 10}") }
+            Problem.Math("${b * q} ÷ $b", q, "PRUEBA CON $b × 10") }
     }
 
     // ---------- Matemáticas ----------

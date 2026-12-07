@@ -1,7 +1,10 @@
-47
-7.40
+48
+7.41
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.41
+- Bloqueo del movil: la pista de las cuentas ya no da el resultado; solo dice como partirla (p. ej. "40 + 30 Y 7 + 8" o "QUITA 30 Y LUEGO 8").
 
 7.40
 - Ajustes > Bienestar abre directamente todas las opciones de bloqueo (antes habia que tocar dos veces). El estado de hoy sale en el menu y arriba del todo dentro.

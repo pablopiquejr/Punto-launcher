@@ -8,6 +8,18 @@ import kotlin.random.Random
 
 class ProblemsTest {
     @Test
+    fun easyHintsNeverGiveTheAnswer() {
+        val rnd = Random(3)
+        repeat(3000) {
+            val p = Problems.mathEasy(rnd)
+            assertEquals(p.text, eval(p.text), p.answer)
+            val nums = Regex("\\d+").findAll(p.hint).map { it.value.toInt() }.toList()
+            assertTrue("${p.text} → ${p.hint}", p.answer !in nums)
+            assertTrue("${p.text} → ${p.hint}", ("PISTA · " + p.hint).length <= 28)
+        }
+    }
+
+    @Test
     fun mathIsMentalAndExact() {
         val rnd = Random(7)
         val seen = HashSet<String>()
