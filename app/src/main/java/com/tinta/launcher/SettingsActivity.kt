@@ -119,6 +119,11 @@ class SettingsActivity : Activity() {
         row("JUEGO DE LA VIDA", "DIBUJAR >", info = "Fondo especial: tocas las casillas que empiezan vivas y el fondo simula el juego de la vida de Conway en tiempo real. Si todo muere o se para, vuelve a empezar.") {
             startActivity(Intent(this, LifeActivity::class.java))
         }
+        val soundNames = listOf("NUNCA", "AL TOCARLA", "AL TOCARLA Y AL SALUDAR")
+        row("SONIDO DE LA MASCOTA", soundNames[cfg.petSound.coerceIn(0, 2)],
+            info = "Ladra, maulla, pia... segun el animal. Solo suena con el movil en modo sonido, nunca en silencio ni vibracion. Al desbloquear siempre te saluda contenta.") {
+            pick("Sonido de la mascota", listOf("Nunca", "Al tocarla", "Al tocarla y al saludarte al desbloquear"), cfg.petSound) { cfg.petSound = it }
+        }
         row("BOTON DE AJUSTES EN INICIO", if (cfg.hideSettingsButton) "NO" else "SI",
             info = "Los tres puntos rojos de abajo. Si los quitas, entras a ajustes manteniendo pulsado el fondo de pantalla (funciona siempre).") {
             cfg.hideSettingsButton = !cfg.hideSettingsButton; build()

@@ -812,18 +812,16 @@ object Generator {
 
     /**
      * Figura de animal: [inside] dice si (x, y) locales caen dentro de la silueta en el instante t;
-     * [detail] devuelve un brillo fijo para zonas especiales (ojos, pecho blanco…) o null.
      */
     private fun creature(cx: Float, cyK: Float, S: Float, flip: Boolean,
-                         inside: (x: Float, y: Float, t: Float) -> Boolean,
-                         detail: (x: Float, y: Float, t: Float) -> Float? = { _, _, _ -> null }): F =
+                         inside: (x: Float, y: Float, t: Float) -> Boolean): F =
         { u, v, a, _, _, t ->
             var x = (u - cx) / S; val y = (v * a - a * cyK) / S
             if (flip) x = -x
             if (abs(x) > 1.3f || abs(y) > 1.3f || !inside(x, y, t)) 0f else {
                 val e = 0.03f / S
                 val edge = !inside(x + e, y, t) || !inside(x - e, y, t) || !inside(x, y + e, t) || !inside(x, y - e, t)
-                detail(x, y, t) ?: if (edge) 1f else 0.4f
+                if (edge) 1f else 0.4f // solo silueta: borde marcado y relleno tenue
             }
         }
 
@@ -846,13 +844,6 @@ object Generator {
                 ell(x, y, 0.38f, -0.33f, 0.29f, 0.25f) ||
                 tri(x, y, 0.16f, -0.45f, 0.24f, -0.82f, 0.38f, -0.52f) || tri(x, y, 0.44f, -0.54f, 0.58f, -0.8f, 0.62f, -0.42f) ||
                 cap(x, y, 0.3f, 0.4f, 0.31f, 0.86f, 0.08f) || ell(x, y, 0f, 0.86f, 0.5f, 0.08f)
-        }, { x, y, t ->
-            when {
-                ell(x, y, 0.5f, -0.36f, 0.06f, if (blinking(t, 5f, ph)) 0.015f else 0.06f) -> 0f
-                ell(x, y, 0.67f, -0.27f, 0.035f, 0.03f) -> 1f
-                cap(x, y, 0.62f, -0.22f, 0.86f, -0.27f, 0.012f) || cap(x, y, 0.62f, -0.2f, 0.85f, -0.13f, 0.012f) -> 1f
-                else -> null
-            }
         })
     }
 
@@ -868,16 +859,6 @@ object Generator {
                 ell(x, y, 0.35f, -0.38f, 0.28f, 0.25f) || ell(x, y, 0.62f, -0.29f, 0.17f, 0.11f) ||
                 tri(x, y, 0.16f, -0.52f, 0.22f, -0.86f, 0.37f, -0.6f) || tri(x, y, 0.37f, -0.6f, 0.5f, -0.87f, 0.56f, -0.52f) ||
                 cap(x, y, 0.3f, 0.4f, 0.32f, 0.86f, 0.08f) || ell(x, y, -0.05f, 0.86f, 0.5f, 0.08f)
-        }, { x, y, t ->
-            when {
-                ell(x, y, 0.42f, -0.42f, 0.05f, if (blinking(t, 4f, ph)) 0.015f else 0.05f) -> 0f
-                ell(x, y, 0.78f, -0.33f, 0.04f, 0.035f) -> 0f
-                // marcas blancas (urajiro): hocico, mejilla y pecho
-                ell(x, y, 0.62f, -0.25f, 0.14f, 0.07f) || ell(x, y, 0.3f, 0.12f, 0.15f, 0.35f) || ell(x, y, 0.4f, -0.27f, 0.1f, 0.07f) -> 0.9f
-                // lengua fuera de vez en cuando
-                ((t + ph) % 7f) < 2.5f && ell(x, y, 0.66f, -0.16f, 0.04f, 0.06f) -> 1f
-                else -> null
-            }
         })
     }
 
@@ -901,9 +882,6 @@ object Generator {
                 cap(x, y, -0.36f, 0.3f, -0.38f, 0.86f, 0.05f) || cap(x, y, -0.22f, 0.3f, -0.18f, 0.86f, 0.05f) ||
                 cap(x, y, 0.3f, 0.3f, 0.33f, 0.86f, 0.05f) || cap(x, y, 0.4f, 0.3f, 0.44f, 0.86f, 0.05f) ||
                 ell(x, y, -0.52f, if (tailUp) -0.02f else 0.06f, 0.07f, 0.05f)
-        }, { x, y, _ ->
-            // manchas claras en el lomo
-            if (ell(x, y, 0f, 0.15f, 0.42f, 0.18f) && ((x * 20f).toInt() + (y * 20f).toInt()) % 5 == 0 && y < 0.12f) 0.8f else null
         })
     }
 
@@ -950,7 +928,7 @@ object Generator {
                 val body = ell(X, YY, 0f, 0f, s, s * 0.45f)
                 val tail = tri(X, YY, -s * 0.8f, 0f, -s * 1.6f, -s * 0.5f + wig, -s * 1.6f, s * 0.5f + wig)
                 if (body || tail) {
-                    m = maxOf(m, if (body && hypot(X - s * 0.5f, YY + s * 0.1f) < s * 0.14f) 0.05f else if (body) 0.85f else 0.55f)
+                    m = maxOf(m, if (body) 0.85f else 0.55f)
                 }
             }
             // burbujas que suben
@@ -968,22 +946,6 @@ object Generator {
         return creature(rnd.f(0.42f, 0.58f), rnd.f(0.62f, 0.7f), rnd.f(0.38f, 0.42f), false, { x, y, _ ->
             ell(x, y, 0f, 0.1f, 0.55f, 0.72f) || tri(x, y, -0.48f, -0.4f, -0.5f, -0.82f, -0.22f, -0.55f) ||
                 tri(x, y, 0.48f, -0.4f, 0.5f, -0.82f, 0.22f, -0.55f) || cap(x, y, -0.95f, 0.85f, 0.95f, 0.85f, 0.06f)
-        }, { x, y, t ->
-            val closed = blinking(t, 6f, ph)
-            val e1 = hypot(x + 0.23f, y + 0.25f); val e2 = hypot(x - 0.23f, y + 0.25f)
-            when {
-                e1 < 0.2f || e2 < 0.2f -> when {
-                    closed -> if (abs(y + 0.25f) < 0.035f) 1f else 0.15f
-                    e1 < 0.07f || e2 < 0.07f -> 1f
-                    e1 > 0.15f || e2 > 0.15f -> if (minOf(e1, e2) > 0.15f) 1f else 0.15f
-                    else -> 0.15f
-                }
-                tri(x, y, -0.07f, -0.12f, 0.07f, -0.12f, 0f, 0.05f) -> 1f
-                // plumas del pecho en uves
-                ell(x, y, 0f, 0.35f, 0.33f, 0.38f) -> if (((y * 12f + abs(x) * 6f).toInt()) % 3 == 0) 0.8f else 0.3f
-                cap(x, y, -0.15f, 0.7f, -0.15f, 0.85f, 0.04f) || cap(x, y, 0.15f, 0.7f, 0.15f, 0.85f, 0.04f) -> 1f
-                else -> null
-            }
         })
     }
 
@@ -996,14 +958,6 @@ object Generator {
             ell(x, y, 0.05f, 0f, 0.75f, 0.27f) || cap(x, y, -0.6f, 0.02f, -0.95f, -0.12f + fl, 0.08f) ||
                 tri(x, y, -0.95f, -0.12f + fl, -1.2f, -0.3f + fl, -1.15f, 0.02f + fl) ||
                 tri(x, y, 0.05f, 0.18f, 0.3f, 0.2f, 0.12f, 0.42f)
-        }, { x, y0, t ->
-            val y = y0 - 0.04f * sin(t * 0.7f + ph)
-            when {
-                hypot(x - 0.52f, y + 0.02f) < 0.045f -> 0f
-                // pliegues de la garganta
-                y > 0.1f && x > 0f && x < 0.6f && ((y * 40f).toInt() % 2 == 0) -> 0.75f
-                else -> null
-            }
         })
         return { u, v, a, c, r, t ->
             val m = body(u, v, a, c, r, t)

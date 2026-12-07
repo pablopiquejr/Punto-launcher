@@ -58,6 +58,10 @@ class Config(ctx: Context) {
     var glyphPet: Int
         get() = p.getInt("glyphPet", 0)
         set(v) = edit { putInt("glyphPet", v) }
+    /** Sonido de la mascota: 0 nunca, 1 al tocarla, 2 al tocarla y al saludar. */
+    var petSound: Int
+        get() = p.getInt("petSound", 1)
+        set(v) = edit { putInt("petSound", v) }
     var glyphToy: Int
         get() = p.getInt("glyphToy", 0)
         set(v) = edit { putInt("glyphToy", v) }

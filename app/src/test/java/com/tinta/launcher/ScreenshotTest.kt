@@ -172,6 +172,48 @@ class ScreenshotTest {
         }
         File(dir, "36_mascotas.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    @Test fun a9b_emociones() {
+        val ctx = RuntimeEnvironment.getApplication()
+        GlyphView.hourForTests = 12
+        val cw = 300; val ch = 330
+        val moods = 11
+        val out = Bitmap.createBitmap(cw * moods, ch * 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF000000.toInt())
+        for (p in 0 until 2) for (k in 0 until moods) {
+            val v = GlyphView(ctx).apply { toy = 10; pet = p; align = 1; soundMode = 0 }
+            val f = GlyphView::class.java.getDeclaredField("petMood").apply { isAccessible = true }
+            when (k) {
+                0 -> {}
+                7 -> v.greet()
+                8 -> GlyphView.hourForTests = 2
+                9, 10 -> GlyphView.hourForTests = if (k == 10) 13 else 17
+                else -> { v.tap(); f.setInt(v, k) }
+            }
+            if (k >= 8) { // inactiva un buen rato
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(if (k == 9) 905 else 61))
+                val now = android.os.SystemClock.uptimeMillis()
+                // que caiga en la ventana de la emoción
+                val period = if (k == 9) 30_000L else 45_000L
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(period - now % period + 500))
+            } else org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(300))
+            v.measure(View.MeasureSpec.makeMeasureSpec(cw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ch, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, cw, ch)
+            c.save(); c.translate((k * cw).toFloat(), (p * ch).toFloat()); v.draw(c); c.restore()
+            GlyphView.hourForTests = 12
+        }
+        File(dir, "39_emociones.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // los sonidos tienen contenido
+        for (p in 0 until 6) check(PetSound.rms(PetSound.synth(p)) > 1000) { "sonido $p vacío" }
+        // y se guardan como wav para escucharlos
+        for (p in 0 until 6) {
+            val pcm = PetSound.synth(p)
+            val bb = java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            bb.put("RIFF".toByteArray()).putInt(36 + pcm.size * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+                .putInt(22050).putInt(44100).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size * 2)
+            pcm.forEach { bb.putShort(it) }
+            File(dir, "sonido_${Glyph.pets[p].lowercase()}.wav").writeBytes(bb.array())
+        }
+    }
     @Test fun b2_vida() {
         // planeador: a las 4 generaciones está igual pero movido una casilla en diagonal
         val w = 10; val h = 10

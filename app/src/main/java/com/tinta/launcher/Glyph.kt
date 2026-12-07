@@ -40,7 +40,7 @@ object Glyph {
         Toy(7, "BATERIA", "Carga que queda, como un vaso lleno."),
         Toy(8, "CRONOMETRO", "Toca: empezar, parar y volver a cero."),
         Toy(9, "NIVEL", "Burbuja para ver si algo esta recto."),
-        Toy(10, "MASCOTA", "Un animalito que parpadea, duerme de noche y salta si lo tocas."),
+        Toy(10, "MASCOTA", "Un animalito con emociones: te saluda al desbloquear, reacciona al tocarlo y hace su sonido."),
     )
     /** Animales de la mascota (el perro es un shiba inu). */
     val pets = listOf("SHIBA", "GATO", "CONEJO", "POLLITO", "PANDA", "PINGUINO")
@@ -163,7 +163,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             3 -> if (!busy) { result = rnd.nextInt(3); t0 = now(); label = "" }
             4 -> { result = (result + 1 + rnd.nextInt(FACES.size - 1)) % FACES.size; label = FACES[result]; t0 = now() }
             5 -> if (!busy) { bottleFrom = bottleTo % 360f; bottleTo = bottleFrom + 720f + rnd.nextFloat() * 720f; t0 = now(); label = "" }
-            10 -> t0 = now()
+            10 -> petTap()
             8 -> {
                 when {
                     swRun -> { swAcc += now() - swStart; swRun = false }
@@ -518,110 +518,202 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         label = String.format("%02d:%02d", min, sec) + when { swRun -> ""; ms > 0 -> " PAUSA"; else -> "" }
     }
 
-    // ---------- mascota: cara de animalito con vida propia
+    // ---------- mascota: cara de animalito con emociones
+    // emociones: 0 normal, 1 feliz, 2 enamorada, 3 risa, 4 sorpresa, 5 guiño, 6 mareada, 7 saludo,
+    //            8 dormida, 9 aburrida, 10 hambre
+    private var petMood = 0
+    private var greetAt = 0L
+    private var lastTouch = SystemClock.uptimeMillis()
+    private var soundAt = 0L
+    private val taps = ArrayDeque<Long>()
+    /** 0 nunca, 1 al tocarla, 2 al tocarla y al saludar. */
+    var soundMode = 1
+
+    /** Saluda contenta (al desbloquear el móvil y volver a inicio). */
+    fun greet() {
+        if (toy != 10) return
+        greetAt = now(); lastTouch = now()
+        if (soundMode >= 2) { soundAt = now(); PetSound.play(context, pet) }
+        invalidate()
+    }
+
+    private fun petTap() {
+        val n = now()
+        taps.addLast(n); while (taps.isNotEmpty() && n - taps.first() > 3000) taps.removeFirst()
+        petMood = if (taps.size >= 5) 6 else intArrayOf(1, 2, 3, 4, 5)[rnd.nextInt(5)]
+        if (taps.size >= 5) taps.clear()
+        t0 = n; lastTouch = n; greetAt = 0L
+        if (soundMode >= 1) { soundAt = n; PetSound.play(context, pet) }
+    }
+
     private fun petFace(s: Float) {
         val nowS = now() / 1000f
         val hour = hourForTests ?: java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val happy = s < 1.8f
-        val asleep = !happy && (hour >= 23 || hour < 7) && s > 20f
-        val blink = (now() % 4300) < 150
-        val eyes = when { happy -> 2; asleep || blink -> 1; else -> 0 }
-        val twitch = (now() % 7300) < 220
-        val tmp = Mat(N)
-        fun eye(cx: Float, cy: Float, l: Float, r: Float = 1.4f) = when (eyes) {
-            0 -> tmp.fe(cx, cy, r, r, l)
-            1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
-            else -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
+        val idle = (now() - lastTouch) / 1000f
+        val g = if (greetAt == 0L) 99f else (now() - greetAt) / 1000f
+        val mood = when {
+            g < 2.6f -> 7
+            t0 != 0L && s < 2.4f -> petMood
+            (hour >= 23 || hour < 7) && idle > 20f -> 8
+            (hour in 13..14 || hour in 20..21) && idle > 60f && (nowS % 45f) < 14f -> 10
+            idle > 900f && (nowS % 30f) < 10f -> 9
+            else -> 0
         }
-        // estilo matriz: relleno tenue, contorno marcado y rasgos (ojos, nariz…) en blanco
-        when (pet) {
-            0 -> { // shiba inu: orejas de punta, cejas y hocico claros, lengua fuera a ratos
-                tmp.ft(if (twitch) 5f else 4f, 2f, 3f, 11f, 10f, 7f, 0.3f); tmp.ft(20f, 2f, 21f, 11f, 14f, 7f, 0.3f)
-                tmp.ft(5f, 4.5f, 4.5f, 9f, 8f, 7.2f, 0.12f); tmp.ft(19f, 4.5f, 19.5f, 9f, 16f, 7.2f, 0.12f)
-                tmp.fe(12f, 13.5f, 9f, 8f, 0.3f)
-                tmp.fe(12f, 17.5f, 5.5f, 4f, 0.55f); tmp.fe(6.5f, 15.5f, 2.5f, 2f, 0.55f); tmp.fe(17.5f, 15.5f, 2.5f, 2f, 0.55f)
-                tmp.fe(8.5f, 9.2f, 1.1f, 0.7f, 0.9f); tmp.fe(15.5f, 9.2f, 1.1f, 0.7f, 0.9f)
-                eye(8.5f, 12f, 1f); eye(15.5f, 12f, 1f)
-                tmp.fe(12f, 15.3f, 1.6f, 1.1f, 1f)
-                tmp.put(12, 16, 1f); tmp.put(11, 17, 1f); tmp.put(13, 17, 1f)
-                if (happy || (now() % 6000) < 2500) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.8f)
+        val ms = if (mood == 7) g else s // segundos dentro de la emoción
+        val blink = (now() % 4300) < 150
+        // modo de cada ojo: 0 abierto, 1 cerrado, 2 feliz ^, 3 corazón, 4 sorpresa, 5 mareo X, 7 medio cerrado
+        val (eL, eR) = when (mood) {
+            1, 3, 7 -> 2 to 2
+            2 -> 3 to 3
+            4 -> 4 to 4
+            5 -> 1 to 0
+            6 -> 5 to 5
+            8 -> 1 to 1
+            9 -> 7 to 7
+            else -> if (blink) 1 to 1 else 0 to 0
+        }
+        val twitch = if (mood == 7) (now() / 160) % 2 == 0L else (now() % 7300) < 220
+        val tmp = Mat(N)
+        fun eye(cx: Float, cy: Float, mode: Int, l: Float, r: Float = 1.3f, cat: Boolean = false) {
+            when (mode) {
+                0 -> if (cat) { tmp.fe(cx, cy, 1.8f, 2.1f, 1f); tmp.fe(cx, cy + 0.3f, 0.9f, 1f, 0f) } // pupila dentro del ojo
+                     else tmp.fe(cx, cy, r, r, l)
+                1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
+                2 -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
+                3 -> tmp.fill(if (l > 0.5f) 1f else 0f) { x, y ->
+                    val X = (x - cx) / 1.7f; val Y = -(y - cy) / 1.7f; val q = X * X + Y * Y - 1f; q * q * q - X * X * Y * Y * Y <= 0f }
+                4 -> { tmp.fill(l) { x, y -> abs(hypot(x - cx, y - cy) - 1.9f) <= 0.55f }; tmp.put(Math.round(cx), Math.round(cy), l) }
+                5 -> { tmp.fl(cx - 1.4f, cy - 1.4f, cx + 1.4f, cy + 1.4f, l, 0.45f); tmp.fl(cx - 1.4f, cy + 1.4f, cx + 1.4f, cy - 1.4f, l, 0.45f) }
+                else -> { tmp.fl(cx - 1.6f, cy, cx + 1.6f, cy, l); tmp.fe(cx, cy + 0.9f, 1f, 0.6f, l) }
             }
-            1 -> { // gato: orejas altas, rayas en la frente, ojos rasgados y bigotes
+        }
+        var mx = 12f; var my = 18f; var ml = 1f; var outline = true
+        when (pet) {
+            0 -> { // shiba inu: como al principio (relleno, cara blanca, ojos oscuros)
+                outline = false
+                tmp.ft(if (twitch) 5f else 4f, 2f, 3f, 11f, 10f, 7f, 0.7f); tmp.ft(20f, 2f, 21f, 11f, 14f, 7f, 0.7f)
+                tmp.ft(5f, 4.5f, 4.5f, 9f, 8f, 7.2f, 0.35f); tmp.ft(19f, 4.5f, 19.5f, 9f, 16f, 7.2f, 0.35f)
+                tmp.fe(12f, 13.5f, 9f, 8f, 0.7f)
+                tmp.fe(12f, 17.5f, 5.5f, 4f, 1f); tmp.fe(6.5f, 15.5f, 2.5f, 2f, 1f); tmp.fe(17.5f, 15.5f, 2.5f, 2f, 1f)
+                tmp.fe(8.5f, 9.2f, 1.1f, 0.7f, 1f); tmp.fe(15.5f, 9.2f, 1.1f, 0.7f, 1f)
+                eye(8.5f, 12f, eL, 0f, 1.4f); eye(15.5f, 12f, eR, 0f, 1.4f)
+                tmp.fe(12f, 15.3f, 1.6f, 1.1f, 0f)
+                tmp.put(12, 16, 0f); tmp.put(11, 17, 0f); tmp.put(13, 17, 0f)
+                if (mood in intArrayOf(1, 7, 10) || (mood == 0 && (now() % 6000) < 2500)) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.45f)
+                mx = 12f; my = 18.5f; ml = 0f
+            }
+            1 -> { // gato
                 tmp.ft(3f, if (twitch) 2f else 1f, 3f, 11f, 10f, 6f, 0.3f); tmp.ft(21f, 1f, 21f, 11f, 14f, 6f, 0.3f)
                 tmp.ft(4f, 3.5f, 4f, 9f, 8f, 6.2f, 0.12f); tmp.ft(20f, 3.5f, 20f, 9f, 16f, 6.2f, 0.12f)
                 tmp.fe(12f, 14f, 9.5f, 7.5f, 0.3f)
                 tmp.fl(12f, 7f, 12f, 9.5f, 0.6f); tmp.fl(10f, 7.5f, 10f, 9.5f, 0.6f); tmp.fl(14f, 7.5f, 14f, 9.5f, 0.6f)
-                if (eyes == 0) {
-                    tmp.fe(8.5f, 12.5f, 1.8f, 2.1f, 1f); tmp.fe(15.5f, 12.5f, 1.8f, 2.1f, 1f)
-                    tmp.fl(8.5f, 11f, 8.5f, 14f, 0.1f, 0.4f); tmp.fl(15.5f, 11f, 15.5f, 14f, 0.1f, 0.4f)
-                } else { eye(8.5f, 12.5f, 1f); eye(15.5f, 12.5f, 1f) }
+                eye(8.5f, 12.5f, eL, 1f, cat = true); eye(15.5f, 12.5f, eR, 1f, cat = true)
                 tmp.ft(10.8f, 15.4f, 13.2f, 15.4f, 12f, 16.7f, 1f)
                 tmp.fl(12f, 16.7f, 10.8f, 17.6f, 0.8f, 0.4f); tmp.fl(12f, 16.7f, 13.2f, 17.6f, 0.8f, 0.4f)
                 tmp.fl(7f, 16f, 1f, 15f, 0.8f, 0.4f); tmp.fl(7f, 17f, 1f, 18.5f, 0.8f, 0.4f)
                 tmp.fl(17f, 16f, 23f, 15f, 0.8f, 0.4f); tmp.fl(17f, 17f, 23f, 18.5f, 0.8f, 0.4f)
+                mx = 12f; my = 18.6f
             }
-            2 -> { // conejo: orejas largas (una se mueve a ratos), mofletes y dientes
+            2 -> { // conejo
                 val rx = if (twitch) 16f else 15f
                 tmp.fe(9f, 6.5f, 1.9f, 6f, 0.3f); tmp.fe(rx, 6.5f, 1.9f, 6f, 0.3f)
                 tmp.fe(9f, 6.5f, 0.8f, 4.5f, 0.12f); tmp.fe(rx, 6.5f, 0.8f, 4.5f, 0.12f)
                 tmp.fe(12f, 16f, 8f, 6.5f, 0.3f)
                 tmp.fe(9f, 19f, 2.5f, 1.8f, 0.55f); tmp.fe(15f, 19f, 2.5f, 1.8f, 0.55f)
-                eye(8.5f, 15f, 1f, 1.3f); eye(15.5f, 15f, 1f, 1.3f)
+                eye(8.5f, 15f, eL, 1f, 1.1f); eye(15.5f, 15f, eR, 1f, 1.1f)
                 tmp.ft(11f, 17.2f, 13f, 17.2f, 12f, 18.3f, 1f)
                 tmp.put(12, 19, 0.8f); tmp.put(12, 20, 1f); tmp.put(12, 21, 1f)
+                mx = 12f; my = 20.5f
             }
-            3 -> { // pollito: cuerpo redondo, alas que aletean al tocarlo, pico y patitas
-                val flap = if (happy) (2f * sin(nowS * 18f)) else 0f
+            3 -> { // pollito
+                val flap = if (mood == 1 || mood == 7 || mood == 3) (2f * sin(nowS * 18f)) else 0f
                 tmp.fl(12f, 5f, 11f, 2f, 0.6f); tmp.fl(12f, 5f, 13.5f, 2.5f, 0.6f)
                 tmp.fe(3.5f, 15f + flap, 2f, 3.5f, 0.2f); tmp.fe(20.5f, 15f + flap, 2f, 3.5f, 0.2f)
                 tmp.fe(12f, 13.5f, 8.5f, 8.5f, 0.3f)
                 tmp.fe(12f, 17.5f, 5f, 3.5f, 0.45f)
-                eye(9f, 11f, 1f, 1.3f); eye(15f, 11f, 1f, 1.3f)
+                eye(9f, 11f, eL, 1f, 1.1f); eye(15f, 11f, eR, 1f, 1.1f)
                 tmp.fe(6.5f, 13.5f, 1.2f, 0.8f, 0.6f); tmp.fe(17.5f, 13.5f, 1.2f, 0.8f, 0.6f)
                 tmp.ft(10.5f, 13f, 13.5f, 13f, 12f, 15.5f, 1f)
                 tmp.fl(10f, 22f, 10f, 23.5f, 0.8f, 0.4f); tmp.fl(14f, 22f, 14f, 23.5f, 0.8f, 0.4f)
+                mx = 12f; my = 16.5f
             }
-            4 -> { // panda: orejas y manchas de los ojos marcadas, ojos dentro de las manchas
-                tmp.fe(5f, 5f, 3f, 3f, 0.85f); tmp.fe(19f, 5f, 3f, 3f, 0.85f)
+            4 -> { // panda
+                tmp.fe(5f, 5f, 3f, 3f, 0.85f); tmp.fe(19f, if (twitch) 4f else 5f, 3f, 3f, 0.85f)
                 tmp.fe(12f, 13.5f, 9.5f, 8.5f, 0.2f)
                 tmp.fe(8f, 12.5f, 2.6f, 3.2f, 0.85f); tmp.fe(16f, 12.5f, 2.6f, 3.2f, 0.85f)
-                if (eyes == 0) { tmp.fe(8.4f, 12f, 0.9f, 0.9f, 0f); tmp.fe(15.6f, 12f, 0.9f, 0.9f, 0f) }
-                else { eye(8f, 12f, 0f); eye(16f, 12f, 0f) }
+                eye(8.2f, 12f, eL, 0f, 0.9f); eye(15.8f, 12f, eR, 0f, 0.9f)
                 tmp.fe(12f, 16.5f, 1.8f, 1.2f, 0.85f)
                 tmp.fl(12f, 17.5f, 12f, 18.5f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 10.5f, 19.3f, 0.85f, 0.4f); tmp.fl(12f, 18.5f, 13.5f, 19.3f, 0.85f, 0.4f)
+                mx = 12f; my = 19.5f; ml = 0.85f
             }
-            else -> { // pingüino: cabeza marcada, cara oscura en forma de corazón, pico y aletas que saludan
-                val wave = if (happy) 2f * sin(nowS * 14f) else 0f
+            else -> { // pingüino
+                val wave = if (mood == 1 || mood == 7) 2f * sin(nowS * 14f) else 0f
                 tmp.fe(2.5f, 17f + wave, 1.5f, 4f, 0.55f); tmp.fe(21.5f, 17f - wave, 1.5f, 4f, 0.55f)
                 tmp.fe(12f, 13.5f, 9.5f, 9.5f, 0.55f)
                 tmp.fe(9f, 13f, 4f, 5f, 0.15f); tmp.fe(15f, 13f, 4f, 5f, 0.15f); tmp.fe(12f, 16.5f, 5.5f, 4.5f, 0.15f)
-                eye(9.5f, 12f, 1f, 1.2f); eye(14.5f, 12f, 1f, 1.2f)
+                eye(9.5f, 12f, eL, 1f, 1.1f); eye(14.5f, 12f, eR, 1f, 1.1f)
                 tmp.fe(7f, 15f, 1.2f, 0.8f, 0.5f); tmp.fe(17f, 15f, 1.2f, 0.8f, 0.5f)
                 tmp.ft(10.5f, 14.3f, 13.5f, 14.3f, 12f, 16.8f, 1f)
+                mx = 12f; my = 18f
             }
         }
-        // contorno: los puntos del borde de la silueta se marcan
-        val shape = tmp.v.copyOf()
+        // boca según la emoción
+        when (mood) {
+            3 -> tmp.fe(mx, my + 0.6f, 1.8f, 1.3f, ml)                              // risa: boca abierta
+            4 -> tmp.fill(ml) { x, y -> abs(hypot(x - mx, y - my - 0.6f) - 1.2f) <= 0.5f } // sorpresa: "o"
+            9 -> tmp.fl(mx - 1.6f, my, mx + 1.6f, my, ml)                           // aburrida: boca recta
+            10 -> { tmp.fe(mx, my + 0.8f, 1.2f, 1.5f, 0.6f); tmp.fe(mx + 2.2f, my + 2.2f + (nowS % 1.5f), 0.6f, 0.9f, 1f) } // hambre: lengua y babilla
+        }
+        // contorno de la silueta (menos el shiba, que va relleno como al principio)
+        if (outline) {
+            val shape = tmp.v.copyOf()
+            for (y in 0 until N) for (x in 0 until N) {
+                val i = y * N + x
+                if (shape[i] <= 0f) continue
+                val edge = x == 0 || y == 0 || x == N - 1 || y == N - 1 ||
+                    shape[i - 1] <= 0f && shape[i] < 0.5f || shape[i + 1] <= 0f && shape[i] < 0.5f ||
+                    shape[i - N] <= 0f && shape[i] < 0.5f || shape[i + N] <= 0f && shape[i] < 0.5f
+                if (edge) tmp.v[i] = maxOf(shape[i], 0.75f)
+            }
+        }
+        // movimiento: saltos de alegría, temblor de risa, vaivén de mareo o respiración tranquila
+        val dy = when (mood) {
+            1, 7 -> -Math.round(2.5f * abs(sin(PI.toFloat() * ms / 0.45f)))
+            4 -> if (ms < 0.25f) -2 else -1
+            2 -> -Math.round(1f + sin(nowS * 4f))
+            else -> if (sin(nowS * 1.6f) > 0.75f) 1 else 0
+        }
+        val dx = when (mood) {
+            3 -> if ((now() / 70) % 2 == 0L) 1 else -1
+            6 -> Math.round(1.6f * sin(nowS * 5f))
+            else -> 0
+        }
         for (y in 0 until N) for (x in 0 until N) {
-            val i = y * N + x
-            if (shape[i] <= 0f) continue
-            val edge = x == 0 || y == 0 || x == N - 1 || y == N - 1 ||
-                shape[i - 1] <= 0f && shape[i] < 0.5f || shape[i + 1] <= 0f && shape[i] < 0.5f ||
-                shape[i - N] <= 0f && shape[i] < 0.5f || shape[i + N] <= 0f && shape[i] < 0.5f
-            if (edge) tmp.v[i] = maxOf(shape[i], 0.75f)
+            val sy = y - dy; val sx = x - dx
+            if (sy in 0 until N && sx in 0 until N) { val l = tmp.v[sy * N + sx]; if (l > 0f) m.set(x, y, l) }
         }
-        // salto al tocarla; si no, respira despacio (baja un punto)
-        val dy = if (happy) -Math.round(2.5f * abs(sin(PI.toFloat() * s / 0.45f))) else if (sin(nowS * 1.6f) > 0.75f) 1 else 0
-        for (y in 0 until N) for (x in 0 until N) {
-            val sy = y - dy
-            if (sy in 0 until N) { val l = tmp.v[sy * N + x]; if (l > 0f) m.set(x, y, l) }
+        // adornos encima
+        when (mood) {
+            1, 7 -> m.heart(20f, 6f - ms * 2f, 1.6f, 1f)
+            2 -> { m.heart(19.5f, 7f - (ms % 1.2f) * 3f, 1.5f, 1f); m.heart(5f, 8f - ((ms + 0.6f) % 1.2f) * 3f, 1.2f, 1f) }
+            4 -> { m.line(21f, 1.5f, 21f, 4.5f, 1f, 0.45f); m.disc(21f, 6.3f, 0.5f, 1f) }
+            6 -> for (k in 0 until 3) { val q = nowS * 4f + k * 2.09f; m.disc(12f + 6f * cos(q), 2.6f + 1.3f * sin(q), 0.6f, 1f) }
+            8 -> {
+                val zy = 6f - ((now() % 2400) / 2400f) * 4f
+                m.line(18f, zy, 21f, zy, 1f, 0.4f); m.line(21f, zy, 18f, zy + 3f, 1f, 0.4f); m.line(18f, zy + 3f, 21f, zy + 3f, 1f, 0.4f)
+            }
+            9 -> for (k in 0 until ((nowS * 1.5f).toInt() % 4)) m.disc(17f + k * 2f, 3f, 0.5f, 1f) // "..."
         }
-        if (happy) m.heart(20f, 6f - s * 2f, 1.6f, 1f)
-        if (asleep) { // zetas que suben
-            val zy = 6f - ((now() % 2400) / 2400f) * 4f
-            m.line(18f, zy, 21f, zy, 1f, 0.4f); m.line(21f, zy, 18f, zy + 3f, 1f, 0.4f); m.line(18f, zy + 3f, 21f, zy + 3f, 1f, 0.4f)
+        // al sonar se lee la onomatopeya; luego, cómo se siente
+        val talking = soundAt != 0L && now() - soundAt < 1100
+        label = when {
+            talking -> PetSound.words[pet]
+            else -> when (mood) {
+                1 -> "FELIZ"; 2 -> "TE QUIERO"; 3 -> "JAJAJA"; 4 -> "OH!"; 5 -> "GUIÑO"; 6 -> "MAREADO"
+                7 -> "HOLA!"; 8 -> "DURMIENDO"; 9 -> "ABURRIDO"; 10 -> "TENGO HAMBRE"
+                else -> Glyph.pets[pet]
+            }
         }
-        label = when { happy -> "FELIZ"; asleep -> "DURMIENDO"; else -> Glyph.pets[pet] }
     }
 
     // ---------- nivel de burbuja

@@ -110,8 +110,13 @@ Todos se animan si el fondo animado está activado.
 - Círculo de 25×25 puntos en inicio, al otro lado de las apps (como la pantallita de puntos de los Nothing).
 - **Toca** para jugar; **mantén pulsado** para elegir otro juguete o quitarlo. También en *Ajustes › Juguetes de puntos*.
 - Cara o cruz, dado, bola mágica, piedra papel tijera, caritas, botella, reloj, batería, cronómetro, nivel de burbuja
-  y **mascota**: shiba inu, gato, conejo, pollito, panda o pingüino. Parpadea, mueve las orejas, respira, salta
-  contenta si la tocas y de noche se duerme.
+  y **mascota**: shiba inu, gato, conejo, pollito, panda o pingüino, con emociones:
+  - Te **saluda** contenta al desbloquear el móvil (salta, mueve las orejas y le sale un corazón).
+  - Al **tocarla** reacciona al azar: feliz, enamorada, se ríe, se sorprende o te guiña. Si la tocas muchas veces
+    seguidas se marea.
+  - Sola: parpadea y respira; a la hora de comer tiene hambre, si no le haces caso se aburre y de noche se duerme.
+  - **Hace su sonido** (guau, miau, pío…), sintetizado por la app; solo con el móvil en modo sonido.
+    *Ajustes › Sonido de la mascota*: nunca, al tocarla, o también al saludarte.
 - Solo blanco y negro (niveles de gris), como la matriz de los Nothing.
 
 ## Juego de la vida (fondo especial)

@@ -94,6 +94,26 @@ class MainActivity : Activity() {
             addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package")
         })
         if (intent?.getBooleanExtra("update", false) == true) Updater.check(this, manual = true) { showUpdate() }
+        // la mascota saluda cuando desbloqueas el móvil (o se enciende la pantalla sin bloqueo)
+        val f = IntentFilter().apply { addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON) }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlockReceiver, f, Context.RECEIVER_EXPORTED) else registerReceiver(unlockReceiver, f)
+    }
+
+    private var greetPending = false
+    private var resumed = false
+    private val unlockReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == Intent.ACTION_SCREEN_ON &&
+                getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return
+            greetPending = true
+            if (resumed) greetNow()
+        }
+    }
+
+    private fun greetNow() {
+        if (!greetPending || !::glyph.isInitialized) return
+        greetPending = false
+        handler.postDelayed({ if (resumed) glyph.greet() }, 350) // tras la animación de desbloqueo
     }
 
     /** Aviso en inicio cuando GitHub tiene una versión más nueva que la instalada. */
@@ -105,7 +125,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        try { unregisterReceiver(batteryReceiver); unregisterReceiver(packageReceiver) } catch (_: Exception) { }
+        try { unregisterReceiver(batteryReceiver); unregisterReceiver(packageReceiver); unregisterReceiver(unlockReceiver) } catch (_: Exception) { }
         super.onDestroy()
     }
 
@@ -124,10 +144,13 @@ class MainActivity : Activity() {
         updateWeather()
         handler.removeCallbacks(blink); handler.post(blink)
         if (cfg.autoKeyboard) handler.postDelayed({ openKeyboard() }, 150)
+        resumed = true
+        greetNow()
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         Updater.onAvailable = null
         handler.removeCallbacks(tick); handler.removeCallbacks(blink); handler.removeCallbacks(frame)
     }
@@ -294,6 +317,7 @@ class MainActivity : Activity() {
             fg = pal.fg; accent = pal.accent; ghost = pal.ghost; dim = pal.dim
             align = when (cfg.align) { 0 -> 2; 2 -> 0; else -> 2 }
             pet = cfg.glyphPet
+            soundMode = cfg.petSound
             toy = cfg.glyphToy
             contentDescription = "Juguetes de puntos"
             visibility = if (cfg.glyph) View.VISIBLE else View.GONE
