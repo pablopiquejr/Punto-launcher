@@ -319,7 +319,8 @@ class WallpaperDrawable(
                 c.drawCircle(ox + x, oy + y, rMax * 0.5f + 1f, paint)
                 paint.color = if (i > 0.05f && pal.hot != pal.dot) pal.hot else pal.dot
                 paint.alpha = ((baseAlpha + (maxAlpha - baseAlpha) * i) * 255).toInt()
-                c.drawCircle(ox + x, oy + y, rMax * (0.5f + 0.5f * i), paint)
+                // todos los puntos encendidos del mismo grosor en todos los fondos: la intensidad solo cambia el brillo
+                c.drawCircle(ox + x, oy + y, rMax, paint)
             }
         }
     }

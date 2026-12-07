@@ -1,7 +1,12 @@
-60
-7.55
+61
+7.56
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.56
+- Todos los fondos usan el mismo grosor de punto: los puntos encendidos siempre tienen el mismo tamaño y lo único que cambia es el brillo.
+- Videojuegos centrados en la pantalla.
+- Perro y ciervo nuevos, más simpáticos (el ciervo con la cara de frente), y la llama con las patas rectas.
 
 7.55
 - Juego de la vida: al pulsar "+" la figura aparece en rojo y la arrastras con el dedo a donde quieras; al soltar se queda (o pulsa PONER AQUÍ). Las figuras nunca se montan ni se tocan: si la sueltas encima de otra, se coloca en el hueco libre más cercano.
