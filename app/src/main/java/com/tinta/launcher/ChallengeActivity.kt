@@ -91,6 +91,28 @@ class ChallengeActivity : Activity() {
         load(intent)
     }
 
+    // El reto se queda con el sonido: así un vídeo (también en mini reproductor) se para mientras resuelves.
+    private var focus: android.media.AudioFocusRequest? = null
+
+    override fun onResume() {
+        super.onResume()
+        if (mode == CONFIRM || Build.VERSION.SDK_INT < 26 || focus != null) return
+        val am = getSystemService(android.media.AudioManager::class.java) ?: return
+        val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME).build())
+            .setOnAudioFocusChangeListener { }
+            .build()
+        try { am.requestAudioFocus(req); focus = req } catch (_: Exception) { }
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 26) focus?.let { f ->
+            try { getSystemService(android.media.AudioManager::class.java)?.abandonAudioFocusRequest(f) } catch (_: Exception) { }
+        }
+        h.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent); load(intent)

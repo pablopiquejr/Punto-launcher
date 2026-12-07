@@ -1,0 +1,85 @@
+package com.tinta.launcher
+
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** Pausas cada X minutos con la app abierta todo el rato, aunque Android apunte tarde algún evento. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BlockerTest {
+    private val ctx = RuntimeEnvironment.getApplication()
+    private val yt = "com.google.android.youtube"
+
+    @Test fun pausaEnCadaCuartoDeHora() {
+        val b = Blocker(ctx).apply { enabled = true; intervalMin = 15; limitMin = 300 }
+        val svc = Robolectric.buildService(BlockerService::class.java).create().get()
+        val cls = BlockerService::class.java
+        val step = cls.getDeclaredMethod("step").apply { isAccessible = true }
+        val lastTick = cls.getDeclaredField("lastTick").apply { isAccessible = true }
+        val lastLaunch = cls.getDeclaredField("lastLaunch").apply { isAccessible = true }
+        val usm = shadowOf(ctx.getSystemService(UsageStatsManager::class.java))
+        @Suppress("DEPRECATION") val fgEv = UsageEvents.Event.MOVE_TO_FOREGROUND
+        @Suppress("DEPRECATION") val bgEv = UsageEvents.Event.MOVE_TO_BACKGROUND
+
+        fun minutes(m: Int) = repeat(m * 12) { // pasos de 5 s
+            lastTick.setLong(svc, System.currentTimeMillis() - 5000); lastLaunch.setLong(svc, 0L)
+            step.invoke(svc)
+        }
+
+        usm.addEvent(yt, System.currentTimeMillis() - 1000, fgEv)
+        var pausas = 0
+        repeat(4) { k ->
+            minutes(15)
+            assertTrue("pausa ${k + 1}", b.isLocked(yt)); pausas++
+            // sale el reto (Punto delante), se resuelve y se vuelve a YouTube…
+            val t = System.currentTimeMillis()
+            usm.addEvent(yt, t - 2900, bgEv)
+            usm.addEvent(ctx.packageName, t - 2800, fgEv)
+            minutes(0); step.invoke(svc)
+            b.unlock(yt)
+            usm.addEvent(ctx.packageName, t - 2100, bgEv)
+            // …pero Android apunta la vuelta a YouTube con fecha de antes de la última lectura
+            usm.addEvent(yt, t - 2000, fgEv)
+        }
+        assertEquals(4, pausas)
+        assertTrue("el total suma la hora: ${b.usedMin}", b.usedMin in 59..61)
+        assertFalse(b.limitReached)
+    }
+
+    @Test fun miniReproductorCuenta() {
+        val b = Blocker(ctx).apply { enabled = true; intervalMin = 15; limitMin = 300 }
+        val svc = Robolectric.buildService(BlockerService::class.java).create().get()
+        val cls = BlockerService::class.java
+        val step = cls.getDeclaredMethod("step").apply { isAccessible = true }
+        val lastTick = cls.getDeclaredField("lastTick").apply { isAccessible = true }
+        val lastLaunch = cls.getDeclaredField("lastLaunch").apply { isAccessible = true }
+        val usm = shadowOf(ctx.getSystemService(UsageStatsManager::class.java))
+        val audio = shadowOf(ctx.getSystemService(android.media.AudioManager::class.java))
+        @Suppress("DEPRECATION") val fgEv = UsageEvents.Event.MOVE_TO_FOREGROUND
+        @Suppress("DEPRECATION") val bgEv = UsageEvents.Event.MOVE_TO_BACKGROUND
+        fun minutes(m: Int) = repeat(m * 12) {
+            lastTick.setLong(svc, System.currentTimeMillis() - 5000); lastLaunch.setLong(svc, 0L)
+            step.invoke(svc)
+        }
+        val t = System.currentTimeMillis()
+        usm.addEvent(yt, t - 3000, fgEv)
+        minutes(1)                         // abre YouTube
+        audio.setIsMusicActive(true)
+        minutes(1)                         // empieza el vídeo
+        usm.addEvent(yt, System.currentTimeMillis() - 1500, bgEv)       // pasa a mini reproductor…
+        usm.addEvent(ctx.packageName, System.currentTimeMillis() - 1400, fgEv) // …encima de Punto
+        minutes(13)
+        assertTrue("el mini reproductor cuenta: ${b.session(yt) / 60_000} min", b.isLocked(yt))
+        assertTrue(b.usedMin in 14..16)
+    }
+}

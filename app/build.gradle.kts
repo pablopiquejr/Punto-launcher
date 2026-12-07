@@ -12,7 +12,7 @@ android {
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 53
-        versionName = System.getenv("VERSION_NAME") ?: "7.46"
+        versionName = System.getenv("VERSION_NAME") ?: "7.47"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "pablopiquejr/Punto-launcher"}\"")
     }

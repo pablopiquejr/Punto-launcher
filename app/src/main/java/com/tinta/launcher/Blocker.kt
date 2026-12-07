@@ -93,11 +93,12 @@ class Blocker(ctx: Context) {
     /** ¿Se pasó hoy del límite? (aunque luego lo subiera) → subir el límite cuesta 5. */
     val exceededToday get() = p.getString("exceededDay", "") == today()
 
-    fun addUsage(pkg: String, ms: Long, now: Long) {
+    /** [total]: false si ese rato ya se sumó al total por otra app (mini reproductor encima de otra app). */
+    fun addUsage(pkg: String, ms: Long, now: Long, total: Boolean = true) {
         val d = today()
         val e = p.edit()
         val base = if (p.getString("day", "") == d) p.getLong("used", 0L) else 0L
-        val used = base + ms
+        val used = base + if (total) ms else 0L
         e.putString("day", d).putLong("used", used)
         if (used >= limitMin * 60_000L) {
             // justo al llegar al límite, la app abierta también pide los problemas
@@ -202,6 +203,9 @@ class BlockerService : Service() {
     private var lastQuery = 0L
     private var lastTick = 0L
     private var lastLaunch = 0L
+    /** App que empezó a sonar mientras estaba delante (p. ej. un vídeo): si pasa a mini reproductor, sigue contando. */
+    private var audioOwner: String? = null
+    private var audioWas = false
     private var lastNotified = ""
     /** Última app (no libre) que estuvo delante: la notificación muestra su tiempo de hoy. */
     private var shownApp: String? = null
@@ -251,7 +255,16 @@ class BlockerService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         val kg = getSystemService(KeyguardManager::class.java)
         if (!pm.isInteractive || kg.isKeyguardLocked) return
-        val pkg = fg ?: return
+        // mini reproductor: la app que empezó a sonar estando delante sigue contando mientras suene
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val playing = am?.isMusicActive == true
+        val front = fg
+        if (playing && !audioWas && front != null && !b.alwaysFree(front)) audioOwner = front
+        if (!playing) audioOwner = null
+        audioWas = playing
+        val pip = audioOwner?.takeIf { it != front }
+        if (pip != null) background(pip, dt, now, total = front == null || !b.enabled || !b.controlled(front))
+        val pkg = front ?: return
         if (!b.alwaysFree(pkg)) shownApp = pkg
         // Punto, teléfono y ajustes nunca se bloquean (hay que poder llamar en una emergencia)
         if (b.alwaysFree(pkg)) { updateNotification(); return }
@@ -283,6 +296,24 @@ class BlockerService : Service() {
         updateNotification()
     }
 
+    /** Cuenta una app que no está delante pero se sigue viendo/oyendo (mini reproductor). */
+    private fun background(pkg: String, dt: Long, now: Long, total: Boolean) {
+        if (!b.enabled || b.alwaysFree(pkg)) return
+        when {
+            b.appLimitReached(pkg) -> launch { ChallengeActivity.appLimit(this, pkg) }
+            !b.controlled(pkg) -> b.addAppUsage(pkg, dt)
+            b.isLocked(pkg) -> launch { ChallengeActivity.unlock(this, pkg, null) } // el reto corta el sonido
+            else -> {
+                b.addUsage(pkg, dt, now, total)
+                if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
+                else if (b.session(pkg) >= b.intervalMin * 60_000L) {
+                    b.lock(pkg)
+                    launch { ChallengeActivity.unlock(this, pkg, null) }
+                }
+            }
+        }
+    }
+
     private inline fun launch(f: () -> Unit) {
         val now = System.currentTimeMillis()
         if (now - lastLaunch < 1500) return
@@ -293,7 +324,10 @@ class BlockerService : Service() {
     /** Sigue los eventos de primer plano para saber qué app está delante. */
     private fun readEvents(now: Long) {
         val usm = getSystemService(UsageStatsManager::class.java) ?: return
-        val ev = usm.queryEvents(lastQuery, now) ?: return
+        // Android a veces apunta un evento con unos segundos de retraso: si se lee solo "desde la última vez",
+        // se pierde (p. ej. la vuelta a YouTube tras el reto) y la app deja de contar hasta reabrirla.
+        // Se releen siempre los últimos 30 s; repetir eventos en orden deja el mismo resultado.
+        val ev = usm.queryEvents(minOf(lastQuery, now - 30_000L), now) ?: return
         val e = UsageEvents.Event()
         while (ev.hasNextEvent()) {
             ev.getNextEvent(e)
