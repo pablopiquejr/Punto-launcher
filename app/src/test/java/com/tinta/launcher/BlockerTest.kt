@@ -82,4 +82,24 @@ class BlockerTest {
         assertTrue("el mini reproductor cuenta: ${b.session(yt) / 60_000} min", b.isLocked(yt))
         assertTrue(b.usedMin in 14..16)
     }
+
+    @Test fun cocheYMapasNuncaSeBloquean() {
+        val b = Blocker(ctx).apply { enabled = true; intervalMin = 15; limitMin = 60 }
+        for (p in listOf("com.google.android.projection.gearhead", "com.google.android.apps.maps", "com.waze"))
+            assertFalse(p, b.controlled(p))
+        assertTrue(b.controlled(yt))
+        // en modo coche, ni YouTube salta
+        val ui = ctx.getSystemService(android.app.UiModeManager::class.java)
+        shadowOf(ui).setCurrentModeType(android.content.res.Configuration.UI_MODE_TYPE_CAR)
+        val svc = Robolectric.buildService(BlockerService::class.java).create().get()
+        val cls = BlockerService::class.java
+        val step = cls.getDeclaredMethod("step").apply { isAccessible = true }
+        val lastTick = cls.getDeclaredField("lastTick").apply { isAccessible = true }
+        val usm = shadowOf(ctx.getSystemService(UsageStatsManager::class.java))
+        @Suppress("DEPRECATION") val fgEv = UsageEvents.Event.MOVE_TO_FOREGROUND
+        usm.addEvent(yt, System.currentTimeMillis() - 3000, fgEv)
+        repeat(20 * 12) { lastTick.setLong(svc, System.currentTimeMillis() - 5000); step.invoke(svc) }
+        assertFalse("en el coche no hay pausas", b.isLocked(yt))
+        assertFalse(Blocker.gate(ctx, "$yt/.Main"))
+    }
 }

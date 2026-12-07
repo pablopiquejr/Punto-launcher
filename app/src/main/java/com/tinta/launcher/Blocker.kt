@@ -130,7 +130,8 @@ class Blocker(ctx: Context) {
     /** Apps que nunca se bloquean: Punto, teléfono, ajustes, teclados. */
     fun alwaysFree(pkg: String): Boolean {
         if (pkg == app.packageName) return true
-        if (pkg in ALWAYS_FREE) return true
+        if (pkg in ALWAYS_FREE || pkg in DRIVING) return true
+        if (isMaps(pkg)) return true
         val dialer = try { app.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }
         if (pkg == dialer) return true
         val ime = Settings.Secure.getString(app.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
@@ -139,7 +140,39 @@ class Blocker(ctx: Context) {
 
     fun controlled(pkg: String) = enabled && pkg !in exempt && !alwaysFree(pkg)
 
+    /** ¿La app se declara de mapas/navegación? (así se libran también las que no están en [DRIVING]) */
+    private fun isMaps(pkg: String): Boolean = mapsCache.getOrPut(pkg) {
+        try {
+            app.packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_MAPS
+        } catch (_: Exception) { false }
+    }
+
     companion object {
+        private val mapsCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+        /**
+         * Coche y navegación: nunca se bloquean ni cuentan (un reto en mitad de la ruta es peligroso).
+         * Muchas no tienen icono en la lista de apps (Android Auto), así que no podrías liberarlas tú.
+         */
+        val DRIVING = setOf(
+            "com.google.android.projection.gearhead",   // Android Auto
+            "com.google.android.apps.automotive.templates.host", "com.google.android.apps.automotive.inputmethod",
+            "com.google.android.apps.maps", "com.google.android.apps.navlite", // Google Maps y Maps Go
+            "com.waze",
+            "com.samsung.android.drivelink.stub", "com.samsung.android.app.mirrorlink",
+            "com.huawei.hicar", "com.huawei.maps.app", "com.hihonor.hicar",
+            "com.miui.carlink", "com.xiaomi.carlife", "com.baidu.carlife",
+            "com.oplus.ocar", "com.coloros.ocar", "com.heytap.ocar",
+            "com.sygic.aura", "com.here.app.maps", "com.tomtom.gplay.navapp", "com.tomtom.amigo.huawei",
+            "net.osmand", "net.osmand.plus", "app.organicmaps", "com.generalmagic.magicearth",
+            "ru.yandex.yandexnavi", "ru.yandex.yandexmaps", "cz.seznam.mapy", "com.mapfactor.navigator",
+        )
+
+        /** ¿Está el móvil en modo coche (Android Auto conectado, modo conducción…)? */
+        fun driving(ctx: Context): Boolean =
+            ctx.getSystemService(android.app.UiModeManager::class.java)?.currentModeType ==
+                android.content.res.Configuration.UI_MODE_TYPE_CAR
+
         val ALWAYS_FREE = setOf(
             "com.android.settings", "com.android.systemui", "com.android.phone", "com.android.dialer",
             "com.google.android.dialer", "com.android.emergency", "com.google.android.permissioncontroller",
@@ -180,6 +213,7 @@ class Blocker(ctx: Context) {
         fun gate(ctx: Context, key: String): Boolean {
             val b = Blocker(ctx)
             val pkg = ComponentName.unflattenFromString(key)?.packageName ?: return false
+            if (driving(ctx)) return false // en el coche nada de retos
             if (b.phoneGate(pkg)) { sync(ctx); ChallengeActivity.phone(ctx, pkg, key); return true }
             if (b.appLimitReached(pkg)) { sync(ctx); ChallengeActivity.appLimit(ctx, pkg); return true }
             if (!b.controlled(pkg)) return false
@@ -255,6 +289,8 @@ class BlockerService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         val kg = getSystemService(KeyguardManager::class.java)
         if (!pm.isInteractive || kg.isKeyguardLocked) return
+        // en el coche (Android Auto, modo conducción) no se cuenta ni salta ningún reto
+        if (Blocker.driving(this)) return
         // mini reproductor: la app que empezó a sonar estando delante sigue contando mientras suene
         val am = getSystemService(android.media.AudioManager::class.java)
         val playing = am?.isMusicActive == true

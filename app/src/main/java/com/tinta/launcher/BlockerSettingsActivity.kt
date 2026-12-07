@@ -154,6 +154,7 @@ class BlockerSettingsActivity : Activity() {
 
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(28f)))
         para("Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia. " +
+            "Tampoco Android Auto, los mapas ni los navegadores, y en modo coche no salta ningún reto. " +
             "Bajar el límite o la pausa es gratis; subirlos cuesta 3 problemas (5 si hoy ya te pasaste). Apagar el bloqueo cuesta 5.")
     }
 

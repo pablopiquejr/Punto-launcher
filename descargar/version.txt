@@ -1,7 +1,11 @@
-56
-7.51
+57
+7.52
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.52
+- El bloqueo nunca toca Android Auto, Google Maps, Waze ni otros navegadores y apps de coche (aunque no tengan icono), ni ninguna app que Android marque como de mapas.
+- En modo coche (Android Auto conectado o modo conducción) no salta ningún reto ni cuenta el tiempo de ninguna app.
 
 7.51
 - El icono de la barra de estado (el de las notificaciones de Punto) ahora es igual que el logo: el ">" de puntos con el punto abajo a la derecha.
