@@ -1,7 +1,11 @@
-42
-7.35
+43
+7.36
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.36
+- Menu de ajustes: cada apartado con su nombre corto en blanco y debajo, en gris y mas pequeña, la explicacion de lo que contiene.
+- En ajustes y en bloqueos solo hay dos tamaños de letra: todos los textos blancos iguales y todos los grises iguales. Lo largo salta de linea en vez de encogerse.
 
 7.35
 - Punto nunca se bloquea a si mismo (ni el telefono ni los ajustes): siempre se puede llamar en una emergencia.

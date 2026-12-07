@@ -93,7 +93,7 @@ class SettingsActivity : Activity() {
             @Suppress("DEPRECATION")
             try { startActivityForResult(HomeRole.requestIntent(this), 1) } catch (_: Exception) { start(HomeRole.settingsIntent()) }
         }
-        section("PANTALLA", "FONDO, LETRA, MASCOTA") {
+        section("PANTALLA", "FONDO, LETRA, MASCOTA, TIEMPO Y APPS EN INICIO") {
             val wall = Wallpapers.byId(cfg.wallpaper)
             row("FONDO", "${wall.palette.name} · ${wall.pattern.name}", info = "Colores y dibujo de puntos del fondo.") {
                 startActivity(Intent(this, WallpaperActivity::class.java))
@@ -171,7 +171,7 @@ class SettingsActivity : Activity() {
             }
 
         }
-        section("BUSCADOR", "NOMBRES Y MAS") {
+        section("BUSCADOR", "ABRIR SOLA, TECLADO AL VOLVER, NOMBRES Y ETIQUETAS") {
             row("ABRIR SOLA SI SOLO HAY UNA", if (cfg.autoOpen) "SI" else "NO",
                 info = "Al buscar, si lo que escribes solo encaja con una app, se abre sola sin pulsar nada.") {
                 cfg.autoOpen = !cfg.autoOpen; build()
@@ -190,13 +190,13 @@ class SettingsActivity : Activity() {
             }
 
         }
-        section("TECLADO", "TECLADO DE PUNTOS") {
+        section("TECLADO", "USAR EL TECLADO DE PUNTOS EN TODO EL MOVIL") {
             val kbState = Keyboard.state(this)
             row("TECLADO EN TODO EL MOVIL", when (kbState) { 2 -> "SI"; 1 -> "PASO 2 · ELEGIRLO"; else -> "NO · ACTIVAR" },
                 accent = kbState < 2, info = "Usa el teclado de puntos de Punto también en el resto de apps.") { Keyboard.makeDefault(this) }
 
         }
-        section("BIENESTAR", "BLOQUEOS") {
+        section("BIENESTAR", "LIMITE DE USO, PAUSAS, BLOQUEO DEL MOVIL Y TEMPORIZADORES POR APP") {
             val blk = Blocker(this)
             row("BLOQUEO DE APPS", if (!blk.enabled) "NO" else if (!Blocker.ready(this)) "SI · FALTAN PERMISOS" else "HOY ${blk.usedMin} DE ${blk.limitMin} MIN",
                 accent = blk.enabled && (blk.limitReached || !Blocker.ready(this)),
@@ -205,7 +205,7 @@ class SettingsActivity : Activity() {
             }
 
         }
-        section("GESTOS", "DESLIZAR Y TOCAR") {
+        section("GESTOS", "QUE ABRE DESLIZAR O TOCAR LA HORA") {
             row("DESLIZAR <", appName(cfg.swipeLeft), info = "App que se abre al deslizar el dedo hacia la izquierda en inicio.") {
                 pickApp("Deslizar a la izquierda abre…") { cfg.swipeLeft = it }
             }
@@ -218,7 +218,7 @@ class SettingsActivity : Activity() {
             }
 
         }
-        section("ACTUALIZACIONES", "VERSIONES") {
+        section("ACTUALIZACIONES", "BUSCAR E INSTALAR VERSIONES NUEVAS") {
             if (Updater.available(this) == 0L) updateRow()
             row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · SIN PREGUNTAR" else "NO",
                 info = "Si hay versión nueva se instala sola al volver a inicio. Si no, te avisa y tú decides.") {
@@ -232,7 +232,7 @@ class SettingsActivity : Activity() {
                 info = "Repositorio del que se descargan las versiones nuevas.") { askRepo() }
 
         }
-        section("EMERGENCIA", "SALIR") {
+        section("EMERGENCIA", "OTRO LAUNCHER Y AJUSTES DEL MOVIL") {
             row("SALIR DEL LAUNCHER", "OTRO LAUNCHER", accent = true,
                 info = "Por si algo falla: abre otro launcher o cambia el predeterminado.") { ExitLauncher.show(this, pal.isLight) }
             row("AJUSTES DEL MOVIL", ">", info = "Abre los ajustes de Android.") { start(Intent(android.provider.Settings.ACTION_SETTINGS)) }
@@ -240,9 +240,9 @@ class SettingsActivity : Activity() {
         }
         if (page != null) return
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(32f)))
-        box.addView(dots(1.8f, pal.dim).apply { text = "PUNTO ${versionName()}" })
-        box.addView(dots(1.8f, pal.dim).apply { text = "MANTEN PULSADA UNA APP: FIJAR, RENOMBRAR, ETIQUETAS"; setPadding(0, px(8f), 0, 0) })
-        box.addView(dots(1.8f, pal.dim).apply { text = "ESCRIBE SALIR PARA ESTE MENU"; setPadding(0, px(8f), 0, 0) })
+        box.addView(para("PUNTO ${versionName()}", GREY, pal.dim, 0f), LinearLayout.LayoutParams(-1, -2))
+        box.addView(para("MANTEN PULSADA UNA APP: FIJAR, RENOMBRAR, ETIQUETAS", GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
+        box.addView(para("ESCRIBE SALIR PARA ESTE MENU", GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun askRepo() {
@@ -262,7 +262,7 @@ class SettingsActivity : Activity() {
     /** En la lista principal, cada apartado es una fila que abre su submenú; dentro, solo sus ajustes. */
     private fun section(t: String, summary: String, body: () -> Unit) {
         when (page) {
-            null -> row(t, "$summary >") { page = t; resetScroll = true; build() }
+            null -> nav(t, summary) { page = t; resetScroll = true; build() }
             t -> body()
         }
     }
@@ -287,21 +287,37 @@ class SettingsActivity : Activity() {
         }
     }
 
+    // Solo dos tamaños de letra en las filas: el blanco (lo importante) y el gris (lo que lo explica).
+    // Los textos largos saltan de línea en vez de encogerse, así todos miden lo mismo.
+    private fun para(t: String, size: Float, color: Int, topPad: Float) = DotParagraph(this).apply {
+        text = t; dot = dp(size * cfg.textScale); this.color = color; setPadding(0, px(topPad), 0, 0)
+    }
+
     private fun row(label: String, value: String, accent: Boolean = false, info: String? = null, onClick: () -> Unit) {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, px(12f), 0, px(12f))
             setOnClickListener { onClick() }
         }
-        r.addView(dots(2f, pal.dim).apply { text = label; fitWidth = true }, LinearLayout.LayoutParams(-1, -2))
-        r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; fitWidth = true; setPadding(0, px(8f), 0, 0) },
-            LinearLayout.LayoutParams(-1, -2))
-        // explicación en letra normal, pequeña y tenue
-        if (info != null) r.addView(DotParagraph(this).apply {
-            text = info; dot = dp(1.5f * cfg.textScale); color = pal.dim; setPadding(0, px(8f), 0, 0)
-        }, LinearLayout.LayoutParams(-1, -2))
+        r.addView(para(label, GREY, pal.dim, 0f), LinearLayout.LayoutParams(-1, -2))
+        r.addView(para(value, WHITE, if (accent) pal.accent else pal.fg, 8f), LinearLayout.LayoutParams(-1, -2))
+        if (info != null) r.addView(para(info, GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }
+
+    /** Fila de un apartado: nombre corto en blanco y debajo, en gris, lo que contiene. */
+    private fun nav(name: String, summary: String, onClick: () -> Unit) {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, px(14f), 0, px(14f))
+            setOnClickListener { onClick() }
+        }
+        r.addView(para("$name >", WHITE, pal.fg, 0f), LinearLayout.LayoutParams(-1, -2))
+        r.addView(para(summary, GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
+        box.addView(r, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private companion object { const val WHITE = 3f; const val GREY = 1.8f }
 
     private fun appName(key: String) =
         if (key.isEmpty()) "NADA" else apps.firstOrNull { it.key == key }?.label ?: "NO INSTALADA"

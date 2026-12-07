@@ -63,7 +63,7 @@ class BlockerSettingsActivity : Activity() {
 
         // uso de hoy, grande
         val over = b.limitReached
-        box.addView(dots(2f, pal.dim).apply { text = "HOY" })
+        box.addView(text("HOY", GREY, pal.dim, 0f), LinearLayout.LayoutParams(-1, -2))
         box.addView(dots(6f, if (over) pal.accent else pal.fg).apply {
             text = "${b.usedMin} / ${b.limitMin} MIN"; fitWidth = true; setPadding(0, px(10f), 0, 0)
         }, LinearLayout.LayoutParams(-1, -2))
@@ -75,7 +75,7 @@ class BlockerSettingsActivity : Activity() {
             else require(5, "APAGAR EL BLOQUEO") { b.enabled = false; Blocker.sync(this) }
         }
         if (b.enabled && !Blocker.ready(this)) {
-            box.addView(dots(1.8f, pal.accent).apply { text = "FALTAN PERMISOS · MIRA ABAJO"; setPadding(0, 0, 0, px(4f)) })
+            para("FALTAN PERMISOS · MIRA ABAJO", pal.accent)
         }
         row("LIMITE DIARIO", "${b.limitMin} MIN") {
             val opts = listOf(15, 30, 45, 60, 90, 120, 180, 240)
@@ -117,8 +117,7 @@ class BlockerSettingsActivity : Activity() {
             "Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia.")
 
         section("APPS LIBRES")
-        box.addView(dots(1.8f, pal.dim).apply { text = "CUENTAN TODAS MENOS ESTAS"; setPadding(0, 0, 0, px(4f)) })
-        box.addView(dots(1.8f, pal.dim).apply { text = "LIBERAR UNA CUESTA 3 PROBLEMAS"; setPadding(0, px(6f), 0, px(6f)) })
+        para("Cuentan todas las apps menos estas. Liberar una cuesta 3 problemas.")
         val ex = b.exempt
         for (pkg in ex.sortedBy { labelOf(it).lowercase() }) {
             row(labelOf(pkg).uppercase(), "BLOQUEAR >") { b.exempt = b.exempt - pkg; build() }
@@ -164,7 +163,7 @@ class BlockerSettingsActivity : Activity() {
                 "BAJAR EL LIMITE O LA PAUSA ES GRATIS",
                 "SUBIRLOS CUESTA 3 · SI HOY TE PASASTE 5",
                 "APAGAR EL BLOQUEO CUESTA 5"))
-            box.addView(dots(1.8f, pal.dim).apply { text = t; setPadding(0, px(8f), 0, 0) })
+            box.addView(text(t, GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
     }
 
     // ---------- submenú: temporizadores especiales por app
@@ -217,9 +216,14 @@ class BlockerSettingsActivity : Activity() {
     }
 
     private fun para(t: String, color: Int = pal.dim) {
-        box.addView(DotParagraph(this).apply { text = t; dot = dp(1.5f); this.color = color; setPadding(0, px(8f), 0, px(4f)) },
-            LinearLayout.LayoutParams(-1, -2))
+        box.addView(text(t, GREY, color, 8f).apply { setPadding(0, px(8f), 0, px(4f)) }, LinearLayout.LayoutParams(-1, -2))
     }
+
+    // dos tamaños: blanco (valores) y gris (etiquetas y explicaciones); lo largo salta de línea
+    private fun text(t: String, size: Float, color: Int, topPad: Float) = DotParagraph(this).apply {
+        text = t; dot = dp(size); this.color = color; setPadding(0, px(topPad), 0, 0)
+    }
+    private companion object { const val WHITE = 3f; const val GREY = 1.8f }
 
     private fun fmt(min: Int) = if (min >= 60 && min % 60 == 0) "${min / 60} H" else if (min > 60) "${min / 60} H ${min % 60} MIN" else "$min MIN"
 
@@ -294,9 +298,8 @@ class BlockerSettingsActivity : Activity() {
             setPadding(0, px(12f), 0, px(12f))
             setOnClickListener { onClick() }
         }
-        r.addView(dots(2f, pal.dim).apply { text = label })
-        r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; setPadding(0, px(8f), 0, 0) },
-            LinearLayout.LayoutParams(-1, -2))
+        r.addView(text(label, GREY, pal.dim, 0f), LinearLayout.LayoutParams(-1, -2))
+        r.addView(text(value, WHITE, if (accent) pal.accent else pal.fg, 8f), LinearLayout.LayoutParams(-1, -2))
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }
 
