@@ -99,9 +99,13 @@ class WallpaperActivity : Activity() {
     }
 
     /** Miniatura con proporción de móvil; marco de acento si es el fondo actual. */
-    private class Thumb(ctx: Context, w: Wallpaper, private val selected: Boolean, accent: Int, edge: Int) : View(ctx) {
+    private class Thumb(ctx: Context, private val w: Wallpaper, private val selected: Boolean, accent: Int, edge: Int) : View(ctx) {
         private val d = ctx.resources.displayMetrics.density
-        private val drawable = WallpaperDrawable(w, MainActivity.GRID_DP * d * 0.3f, cache = false)
+        // mismos puntos que en la pantalla de inicio, a escala del ancho de la miniatura
+        private var drawable: WallpaperDrawable? = null
+        override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
+            drawable = WallpaperDrawable(w, WallpaperDrawable.previewPitch(context, nw), cache = false)
+        }
         private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = if (selected) 3f * d else 1f * d
@@ -111,10 +115,12 @@ class WallpaperActivity : Activity() {
 
         override fun onMeasure(wSpec: Int, hSpec: Int) {
             val w = MeasureSpec.getSize(wSpec)
-            setMeasuredDimension(w, (w * 2.1f).toInt())
+            val dm = resources.displayMetrics // proporción de la pantalla: mismas filas de puntos que en inicio
+            setMeasuredDimension(w, (w * maxOf(dm.heightPixels, dm.widthPixels).toFloat() / minOf(dm.heightPixels, dm.widthPixels)).toInt())
         }
 
         override fun onDraw(c: Canvas) {
+            val drawable = drawable ?: return
             drawable.setBounds(0, 0, width, height)
             drawable.draw(c)
             val h = frame.strokeWidth / 2

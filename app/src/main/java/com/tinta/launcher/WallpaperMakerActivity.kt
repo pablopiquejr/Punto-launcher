@@ -210,10 +210,14 @@ class WallpaperMakerActivity : Activity() {
     }
 
     /** Vista previa con proporción de móvil que se anima sola. */
-    private class Preview(ctx: Context, w: Wallpaper, edge: Int) : View(ctx) {
+    private class Preview(ctx: Context, private val w: Wallpaper, edge: Int) : View(ctx) {
         private val d = ctx.resources.displayMetrics.density
         private val start = System.nanoTime()
-        private val drawable = WallpaperDrawable(w, MainActivity.GRID_DP * d * 0.5f, cache = false)
+        // mismos puntos que en la pantalla de inicio, a escala del ancho de la vista previa
+        private var drawable: WallpaperDrawable? = null
+        override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
+            drawable = WallpaperDrawable(w, WallpaperDrawable.previewPitch(context, nw), cache = false)
+        }
         private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = d; color = edge; alpha = 90 }
 
         override fun onMeasure(wSpec: Int, hSpec: Int) {
@@ -223,6 +227,7 @@ class WallpaperMakerActivity : Activity() {
         }
 
         override fun onDraw(c: Canvas) {
+            val drawable = drawable ?: return
             drawable.time = (System.nanoTime() - start) / 1e9f
             drawable.setBounds(0, 0, width, height)
             drawable.draw(c)

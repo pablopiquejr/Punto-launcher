@@ -1,7 +1,10 @@
-61
-7.56
+62
+7.57
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.57
+- Las miniaturas de FONDOS y la vista previa de CREAR FONDO muestran exactamente los mismos puntos que la pantalla de inicio (antes usaban un tamaño de punto fijo y algunos fondos parecían tener más detalle que otros).
 
 7.56
 - Todos los fondos usan el mismo grosor de punto: los puntos encendidos siempre tienen el mismo tamaño y lo único que cambia es el brillo.

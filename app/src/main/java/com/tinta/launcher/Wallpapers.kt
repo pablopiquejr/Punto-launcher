@@ -211,6 +211,18 @@ class WallpaperDrawable(
     private val w: Wallpaper, private val pitch: Float,
     private val cache: Boolean = true, private val animated: Boolean = false,
 ) : Drawable() {
+    companion object {
+        /**
+         * Paso de punto para una vista previa de [viewWidth] px: el de la pantalla de inicio a escala, para que
+         * cualquier fondo (de serie, creado, foto o juego de la vida) se vea con los mismos puntos que en el móvil.
+         */
+        fun previewPitch(ctx: android.content.Context, viewWidth: Int): Float {
+            val dm = ctx.resources.displayMetrics
+            val screenW = minOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
+            return MainActivity.GRID_DP * dm.density * viewWidth / screenW
+        }
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var base: Bitmap? = null
     private var still: Bitmap? = null
