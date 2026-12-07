@@ -1,7 +1,10 @@
-62
-7.57
+63
+7.58
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.58
+- Perro, ciervo y llama: los pies apuntan hacia la cabeza (antes algunos miraban hacia la cola) y las patas son más claras, de 2 puntos con hueco entre ellas.
 
 7.57
 - Las miniaturas de FONDOS y la vista previa de CREAR FONDO muestran exactamente los mismos puntos que la pantalla de inicio (antes usaban un tamaño de punto fijo y algunos fondos parecían tener más detalle que otros).
