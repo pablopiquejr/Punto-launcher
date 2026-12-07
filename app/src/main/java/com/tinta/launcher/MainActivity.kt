@@ -150,6 +150,7 @@ class MainActivity : Activity() {
 
     private fun reset() {
         viaButton = false
+        pickMode = false
         input.setText("")
         hideKeyboard()
     }
@@ -237,6 +238,7 @@ class MainActivity : Activity() {
             setPadding(px(24f), px(10f), 0, px(10f))
             contentDescription = "Ajustes"
             setOnClickListener { openSettings() }
+            if (cfg.hideSettingsButton) visibility = View.GONE
         }
         bar.addView(prompt)
         bar.addView(query, LinearLayout.LayoutParams(0, -2, 1f))
@@ -367,7 +369,12 @@ class MainActivity : Activity() {
                 list.addView(dots(2f, pal.dim).apply { text = "ESCRIBE PARA BUSCAR" }, full())
                 list.addView(dots(2f, pal.dim).apply { text = "MANTEN PULSADO PARA FIJAR"; setPadding(0, px(10f), 0, 0) }, full())
             }
-            shown.forEach { list.addView(appRow(it, false), LinearLayout.LayoutParams(-1, px(48f))) }
+            shown.forEach { list.addView(appRow(it, false, pinned = true), LinearLayout.LayoutParams(-1, px(48f))) }
+            // hueco libre: un "+" para añadir un acceso eligiéndolo con el buscador
+            if (shown.size < cfg.homeCount) list.addView(dots(3.2f, pal.accent).apply {
+                text = "+"; contentDescription = "Añadir acceso"
+                setOnClickListener { pickMode = true; openKeyboard(); render() }
+            }, LinearLayout.LayoutParams(-1, px(48f)))
             return
         }
 
@@ -379,7 +386,7 @@ class MainActivity : Activity() {
         val shown: List<App>
         if (q.isEmpty()) {
             shown = AppIndex.sort(this, apps, mode)
-            listLabel.text = "${apps.size} APPS"
+            listLabel.text = if (pickMode) "ELIGE LA APP PARA INICIO" else "${apps.size} APPS"
         } else {
             val scored = (apps + SETTINGS + EXIT).mapNotNull { a -> AppIndex.score(this, a, q)?.let { a to it } }
             best = scored.minByOrNull { it.second }?.first
@@ -396,6 +403,7 @@ class MainActivity : Activity() {
                 shown.isEmpty() -> "SIN RESULTADOS"
                 cfg.autoOpen && shown.size == 1 && best!!.component.packageName != "#" && q.length >= 2 ->
                     "ABRIENDO ${DotFont.normalize(best!!.label).take(16)}"
+                pickMode -> "FIJAR ${DotFont.normalize(best!!.label).take(18)}"
                 else -> "INTRO = ${DotFont.normalize(best!!.label).take(18)}"
             }
         }
@@ -412,11 +420,66 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun appRow(app: App, highlight: Boolean) = dots(3.2f, if (highlight) pal.accent else pal.fg).apply {
+    private fun appRow(app: App, highlight: Boolean, pinned: Boolean = false) = dots(3.2f, if (highlight) pal.accent else pal.fg).apply {
         text = app.label
         setOnClickListener { launch(app) }
-        setOnLongClickListener { if (app.component.packageName != "#") appMenu(app); true }
+        if (!pinned) {
+            setOnLongClickListener { if (app.component.packageName != "#") appMenu(app); true }
+            return@apply
+        }
+        // accesos de inicio: mantener pulsado y arrastrar arriba/abajo cambia el orden;
+        // si sueltas sin moverlo, sale el menú (quitar, renombrar…)
+        tag = app.key
+        val row = this
+        setOnLongClickListener {
+            dragRow = row; dragMoved = false
+            row.color = pal.accent
+            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            row.parent?.requestDisallowInterceptTouchEvent(true)
+            scroll.requestDisallowInterceptTouchEvent(true)
+            true
+        }
+        setOnTouchListener { v, ev ->
+            if (dragRow !== v) return@setOnTouchListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    // fila sobre la que está el dedo
+                    val loc = IntArray(2)
+                    var target = list.indexOfChild(v)
+                    for (i in 0 until list.childCount) {
+                        val ch = list.getChildAt(i)
+                        if (ch.tag == null) continue // el "+" no se mueve
+                        ch.getLocationOnScreen(loc)
+                        if (ev.rawY >= loc[1] && ev.rawY < loc[1] + ch.height) target = i
+                    }
+                    val from = list.indexOfChild(v)
+                    if (target != from) {
+                        list.removeView(v); list.addView(v, target)
+                        dragMoved = true
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragRow = null
+                    (v as DotTextView).color = pal.fg
+                    if (dragMoved) {
+                        val order = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }
+                        val rest = cfg.pinned.filter { it !in order }
+                        cfg.pinned = order + rest; builtRev = cfg.rev
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) appMenu(app)
+                    true
+                }
+                else -> true
+            }
+        }
     }
+
+    /** Fila de inicio que se está arrastrando para cambiar el orden. */
+    private var dragRow: View? = null
+    private var dragMoved = false
+    /** Se pulsó "+": la app que elijas en el buscador se fija en inicio en vez de abrirse. */
+    private var pickMode = false
 
     // ---------- Reloj, fecha, batería ----------
     private val tick = object : Runnable {
@@ -503,7 +566,13 @@ class MainActivity : Activity() {
         when (app) {
             SETTINGS -> openSettings()
             EXIT -> ExitLauncher.show(this, light = pal.isLight)
-            else -> {
+            else -> if (pickMode) {
+                pickMode = false
+                val visible = cfg.pinned.filter { k -> apps.any { it.key == k } }
+                if (app.key !in visible) { cfg.pinned = visible + app.key; builtRev = cfg.rev }
+                toast("${app.label} en inicio")
+                reset(); render(); return
+            } else {
                 if (!Apps.launch(this, app.key)) apps = Apps.load(this)
                 @Suppress("DEPRECATION") overridePendingTransition(0, 0)
             }
@@ -588,9 +657,12 @@ class MainActivity : Activity() {
         })
             // tocar cualquier hueco abre el buscador (sin el filtro de orden, que solo sale con ">")
         root.setOnClickListener { openKeyboard(); render() }
+        // mantener pulsado el fondo abre los ajustes
+        root.setOnLongClickListener { if (dragRow == null) { it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); openSettings() }; true }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (dragRow != null) return super.dispatchTouchEvent(ev) // arrastrando un acceso: sin gestos
         val fling = detector?.onTouchEvent(ev) == true && ev.action == MotionEvent.ACTION_UP
         if (fling) {
             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }

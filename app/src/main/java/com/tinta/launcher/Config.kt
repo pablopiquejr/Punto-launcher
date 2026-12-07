@@ -46,6 +46,10 @@ class Config(ctx: Context) {
     var autoKeyboard: Boolean
         get() = p.getBoolean("autokb", false)
         set(v) = edit { putBoolean("autokb", v) }
+    /** Quitar los tres puntos de ajustes de inicio (se entra manteniendo pulsado el fondo). */
+    var hideSettingsButton: Boolean
+        get() = p.getBoolean("nosetbtn", false)
+        set(v) = edit { putBoolean("nosetbtn", v) }
     var hideKeyboardHint: Boolean
         get() = p.getBoolean("nokbhint", false)
         set(v) = edit { putBoolean("nokbhint", v) }

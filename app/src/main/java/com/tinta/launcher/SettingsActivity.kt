@@ -96,6 +96,10 @@ class SettingsActivity : Activity() {
         row("CREAR FONDO", "TEMAS O FOTO >", info = "Elige temas (musica, espacio, mar...) y colores y Punto dibuja un fondo original. Tambien convierte tus fotos en puntos.") {
             startActivity(Intent(this, WallpaperMakerActivity::class.java))
         }
+        row("BOTON DE AJUSTES EN INICIO", if (cfg.hideSettingsButton) "NO" else "SI",
+            info = "Los tres puntos rojos de abajo. Si los quitas, entras a ajustes manteniendo pulsado el fondo de pantalla (funciona siempre).") {
+            cfg.hideSettingsButton = !cfg.hideSettingsButton; build()
+        }
         row("FONDO ANIMADO", if (cfg.animate) "SI" else "NO", info = "El dibujo del fondo se mueve despacio. Gasta algo más de batería.") {
             cfg.animate = !cfg.animate; build()
         }

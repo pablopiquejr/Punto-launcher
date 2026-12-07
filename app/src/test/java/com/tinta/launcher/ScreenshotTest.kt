@@ -110,6 +110,15 @@ class ScreenshotTest {
         prefs("negrorojo/" + Generator.id(listOf("musica"), 3))
         shot(WallpaperMakerActivity::class.java, "30_crear_fondo")
     }
+    @Test fun a5_hueco_mas() {
+        prefs("negro/rejilla", pins = listOf("Teléfono", "Mensajes", "Cámara"))
+        shot(MainActivity::class.java, "31_hueco_mas") {
+            val e = findEdit(it.window.decorView)!!
+            e.isFocusable = false; e.isFocusableInTouchMode = false; e.clearFocus()
+            MainActivity::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(it)
+            MainActivity::class.java.getDeclaredMethod("render").apply { isAccessible = true }.invoke(it)
+        }
+    }
     @Test fun b_busqueda() {
         prefs("negro/rejilla")
         shot(MainActivity::class.java, "02_busqueda") { findEdit(it.window.decorView)!!.setText("ma") }

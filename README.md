@@ -97,6 +97,11 @@ ciudad, naturaleza, geométrico, amor) y unos colores, y Punto dibuja una figura
 «Otra versión» sale distinta. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
 Todos se animan si el fondo animado está activado.
 
+## Accesos de inicio
+- **Mantén pulsado un acceso y arrástralo** arriba o abajo para cambiar el orden. Si lo sueltas sin moverlo, sale su menú.
+- Si queda hueco, aparece un **+** rojo: tócalo, busca la app y se fija en inicio.
+- **Mantén pulsado el fondo** para abrir los ajustes. En *Ajustes › Botón de ajustes en inicio* puedes quitar los tres puntos.
+
 ## Nombres y etiquetas
 Mantén pulsada una app (o *Ajustes › Buscador › Nombres y etiquetas*) para **renombrarla** o ponerle
 **etiquetas** (p. ej. «banco, dinero, nómina»). Al buscar cuentan el nombre nuevo, el original y las etiquetas.
