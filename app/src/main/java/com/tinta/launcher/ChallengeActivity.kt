@@ -146,9 +146,8 @@ class ChallengeActivity : Activity() {
                 col.addView(dots(4.2f, pal.fg).apply { text = "RESUELVE $total"; fitWidth = true; setPadding(0, px(12f), 0, 0) },
                     LinearLayout.LayoutParams(-1, -2))
                 col.addView(dots(1.8f, pal.dim).apply {
-                    val m = blocker.phoneFreeMin
-                    text = if (m == 0) "PUNTO Y EL TELEFONO SIEMPRE LIBRES"
-                        else "YA USASTE TUS ${if (m % 60 == 0) "${m / 60} H" else "$m MIN"} LIBRES DE HOY"
+                    val m = blocker.limitMin
+                    text = "PASASTE TU LIMITE DE ${if (m % 60 == 0) "${m / 60} H" else "$m MIN"} DE HOY"
                     fitWidth = true; setPadding(0, px(10f), 0, 0)
                 }, LinearLayout.LayoutParams(-1, -2))
             }

@@ -200,12 +200,11 @@ class SettingsActivity : Activity() {
         if (page == null) {
             val blk = Blocker(this)
             val st = when {
-                !blk.enabled && !blk.phoneLock -> "APAGADO"
-                (blk.enabled || blk.phoneLock) && !Blocker.ready(this) -> "FALTAN PERMISOS"
-                blk.enabled -> "HOY ${blk.usedMin} DE ${blk.limitMin} MIN"
-                else -> "BLOQUEO DEL MOVIL"
+                !blk.enabled -> "APAGADO"
+                !Blocker.ready(this) -> "FALTAN PERMISOS"
+                else -> "HOY ${blk.usedMin} DE ${blk.limitMin} MIN"
             }
-            nav("BIENESTAR", "$st · LIMITE DE USO, PAUSAS, BLOQUEO DEL MOVIL Y TEMPORIZADORES POR APP") {
+            nav("BIENESTAR", "$st · LIMITE DIARIO, PAUSAS Y TEMPORIZADORES POR APP") {
                 startActivity(Intent(this, BlockerSettingsActivity::class.java))
             }
         }

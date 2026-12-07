@@ -1,7 +1,12 @@
-49
-7.42
+50
+7.43
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.43
+- El limite diario ya no cierra todo el movil. Es la suma de todas las apps (menos las libres): al pasarlo, cada vez que enciendes la pantalla la primera app pide 3 problemas sencillos (cuentas de dos cifras o mate en 1).
+- Desaparece el "bloqueo del movil" aparte: ahora es eso mismo, y su "uso libre" es el limite diario.
+- Los temporizadores especiales son de cada app por separado: si gastas los de una, solo esa se cierra hasta mañana y las demas siguen abiertas.
 
 7.42
 - Ajedrez comprobado en tiempo real: cualquier jaque mate vale aunque no sea la jugada calculada.

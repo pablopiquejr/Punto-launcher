@@ -77,9 +77,9 @@ class BlockerSettingsActivity : Activity() {
         if (b.enabled && !Blocker.ready(this)) {
             para("FALTAN PERMISOS · MIRA ABAJO", pal.accent)
         }
-        row("LIMITE DIARIO", "${b.limitMin} MIN") {
-            val opts = listOf(15, 30, 45, 60, 90, 120, 180, 240)
-            pick("Límite diario", opts.map { "$it min" }, opts.indexOf(b.limitMin)) { i ->
+        row("LIMITE DIARIO", fmt(b.limitMin) + " · SUMA DE TODAS") {
+            val opts = listOf(15, 30, 45, 60, 90, 120, 180, 240, 300)
+            pick("Límite diario (suma de todas las apps)", opts.map { fmt(it).lowercase() }, opts.indexOf(b.limitMin)) { i ->
                 val v = opts[i]
                 when {
                     v <= b.limitMin -> b.limitMin = v
@@ -90,6 +90,8 @@ class BlockerSettingsActivity : Activity() {
                 }
             }
         }
+        para("Suma el tiempo de todas las apps (menos las libres). Al pasarlo no se cierra nada: cada vez que enciendes la pantalla, " +
+            "la primera app que abras pide 3 problemas sencillos (cuentas de dos cifras o mate en 1).")
         row("PAUSA CADA", "${b.intervalMin} MIN") {
             val opts = listOf(5, 10, 15, 20, 30, 45, 60)
             pick("Pausa con problemas cada…", opts.map { "$it min seguidos" }, opts.indexOf(b.intervalMin)) { i ->
@@ -107,26 +109,6 @@ class BlockerSettingsActivity : Activity() {
             page = "ESPECIALES"; draft = null; build()
         }
         para("Tiempo propio para apps concretas: por ejemplo 5 min a Google y 1 hora a YouTube.")
-
-        section("BLOQUEO DEL MOVIL")
-        row("PROBLEMAS AL DESBLOQUEAR", if (b.phoneLock) "SI" else "NO", accent = b.phoneLock && !Blocker.ready(this)) {
-            if (!b.phoneLock) { b.phoneLock = true; Blocker.sync(this); build() }
-            else require(3, "QUITAR EL BLOQUEO DEL MOVIL") { b.phoneLock = false; Blocker.sync(this) }
-        }
-        val freeOpts = listOf(0, 30, 60, 90, 120, 180, 240, 300)
-        row("USO LIBRE AL DIA", if (b.phoneFreeMin == 0) "NINGUNO · SIEMPRE BLOQUEA" else fmt(b.phoneFreeMin) +
-                " · HOY ${fmt((b.phoneUsedMs / 60_000L).toInt())}", accent = b.phoneLock && b.phoneOverFree) {
-            pick("Uso libre del móvil al día", freeOpts.map { if (it == 0) "Ninguno (bloquear siempre)" else fmt(it).lowercase() },
-                freeOpts.indexOf(b.phoneFreeMin)) { i ->
-                val v = freeOpts[i]
-                // menos tiempo libre es gratis; más cuesta 3 problemas
-                if (v <= b.phoneFreeMin || !b.phoneLock) b.phoneFreeMin = v
-                else require(3, "USO LIBRE DEL MOVIL ${fmt(v)}") { b.phoneFreeMin = v }
-            }
-        }
-        para("Durante el uso libre el móvil funciona normal. Cuando lo gastas, cada vez que apagas la pantalla la primera app que abras " +
-            "pide 3 problemas sencillos: cuentas de dos cifras o mate en 1. Cuenta todo el tiempo con la pantalla encendida y se reinicia cada día. " +
-            "Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia.")
 
         section("APPS LIBRES")
         para("Cuentan todas las apps menos estas. Liberar una cuesta 3 problemas.")
@@ -171,11 +153,8 @@ class BlockerSettingsActivity : Activity() {
         }
 
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(28f)))
-        for (t in listOf("PUNTO, TELEFONO Y AJUSTES NUNCA SE BLOQUEAN",
-                "BAJAR EL LIMITE O LA PAUSA ES GRATIS",
-                "SUBIRLOS CUESTA 3 · SI HOY TE PASASTE 5",
-                "APAGAR EL BLOQUEO CUESTA 5"))
-            box.addView(text(t, GREY, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
+        para("Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia. " +
+            "Bajar el límite o la pausa es gratis; subirlos cuesta 3 problemas (5 si hoy ya te pasaste). Apagar el bloqueo cuesta 5.")
     }
 
     // ---------- submenú: temporizadores especiales por app
@@ -187,7 +166,8 @@ class BlockerSettingsActivity : Activity() {
             setOnClickListener { back() }
         }, LinearLayout.LayoutParams(-1, -2))
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(16f)))
-        para("Minutos al día para apps concretas. Al acabarse, esa app se cierra hasta mañana. El límite general sigue contando aparte.")
+        para("Minutos al día para cada app, por separado: si gastas los de una, las demás siguen abiertas. " +
+            "Al acabarse, solo esa app se cierra hasta mañana. El límite diario general cuenta aparte.")
         if (!b.enabled) para("Activa el bloqueo de apps para que estos temporizadores cuenten.", pal.accent)
 
         section("APPS")

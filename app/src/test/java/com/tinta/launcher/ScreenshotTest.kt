@@ -474,7 +474,6 @@ class ScreenshotTest {
         prefs("negro/rejilla"); block(0)
         val b = Blocker(RuntimeEnvironment.getApplication())
         b.appLimits = mapOf("com.google.android.youtube" to 60, "com.instagram.android" to 5)
-        b.phoneLock = true
         shot(BlockerSettingsActivity::class.java, "42_ajustes_bloqueo2") { a ->
             a.window.decorView.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
             ((a.window.decorView as android.view.ViewGroup).getChildAt(0)) // nada: captura arriba
