@@ -1,13 +1,13 @@
 52
 7.47
 
+NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
 7.47
 - Las pausas por tiempo de uso de una app saltan cada X minutos aunque no cierres la app (a los 15, 30, 45, 60…): Android a veces apunta tarde que vuelves a la app y Punto dejaba de contarla; ahora relee los últimos 30 s.
 - El mini reproductor (p. ej. YouTube encima de otra app) cuenta como uso mientras suena.
 - Al saltar un reto se pausa el vídeo o la música.
 - El límite general suma todo ese tiempo de todas las apps.
-
-NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
 
 7.46
 - Quitada la barra de tiempo en el Glyph (no funcionaba). Tocar la notificacion del bloqueo ahora abre los ajustes de Bienestar.
