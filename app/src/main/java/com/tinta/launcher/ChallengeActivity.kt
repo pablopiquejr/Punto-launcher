@@ -175,9 +175,6 @@ class ChallengeActivity : Activity() {
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         bottom.addView(button("PISTA", pal.fg) { hint() }, LinearLayout.LayoutParams(0, px(56f), 1f).apply { rightMargin = px(8f) })
-        // en el bloqueo del móvil siempre se puede llamar (emergencias)
-        if (mode == PHONE) bottom.addView(button("LLAMAR", pal.accent) { call() },
-            LinearLayout.LayoutParams(0, px(56f), 1f).apply { leftMargin = px(8f); rightMargin = px(8f) })
         bottom.addView(button(if (mode == CONFIRM) "CANCELAR" else "SALIR", pal.dim) { leave() },
             LinearLayout.LayoutParams(0, px(56f), 1f).apply { leftMargin = px(8f) })
         col.addView(bottom, LinearLayout.LayoutParams(-1, -2))
@@ -358,10 +355,6 @@ class ChallengeActivity : Activity() {
 
     private fun leave() {
         if (mode == CONFIRM) { setResult(RESULT_CANCELED); finish() } else goHome()
-    }
-
-    private fun call() {
-        try { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
     }
 
     private fun goHome() {

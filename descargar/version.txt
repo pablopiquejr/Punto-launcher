@@ -1,7 +1,10 @@
-50
-7.43
+51
+7.44
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.44
+- Quitado el boton LLAMAR de la pantalla de problemas: para seguir hay que resolverlos (o SALIR a Punto).
 
 7.43
 - El limite diario ya no cierra todo el movil. Es la suma de todas las apps (menos las libres): al pasarlo, cada vez que enciendes la pantalla la primera app pide 3 problemas sencillos (cuentas de dos cifras o mate en 1).
