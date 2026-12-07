@@ -145,8 +145,12 @@ class ChallengeActivity : Activity() {
                 col.addView(dots(2f, pal.accent).apply { text = "MOVIL BLOQUEADO" })
                 col.addView(dots(4.2f, pal.fg).apply { text = "RESUELVE $total"; fitWidth = true; setPadding(0, px(12f), 0, 0) },
                     LinearLayout.LayoutParams(-1, -2))
-                col.addView(dots(1.8f, pal.dim).apply { text = "PUNTO Y EL TELEFONO SIEMPRE LIBRES"; fitWidth = true; setPadding(0, px(10f), 0, 0) },
-                    LinearLayout.LayoutParams(-1, -2))
+                col.addView(dots(1.8f, pal.dim).apply {
+                    val m = blocker.phoneFreeMin
+                    text = if (m == 0) "PUNTO Y EL TELEFONO SIEMPRE LIBRES"
+                        else "YA USASTE TUS ${if (m % 60 == 0) "${m / 60} H" else "$m MIN"} LIBRES DE HOY"
+                    fitWidth = true; setPadding(0, px(10f), 0, 0)
+                }, LinearLayout.LayoutParams(-1, -2))
             }
             UNLOCK -> {
                 col.addView(dots(2f, pal.accent).apply { text = "PAUSA · ${blocker.intervalMin} MIN" })

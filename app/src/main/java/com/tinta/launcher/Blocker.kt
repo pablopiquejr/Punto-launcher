@@ -62,7 +62,21 @@ class Blocker(ctx: Context) {
     var needPhone: Boolean
         get() = p.getBoolean("needPhone", false)
         set(v) = p.edit().putBoolean("needPhone", v).apply()
-    fun phoneGate(pkg: String) = phoneLock && needPhone && !alwaysFree(pkg) && pkg !in exempt
+    /** Uso libre al día antes de que empiece el bloqueo del móvil (0 = desde el primer minuto). */
+    var phoneFreeMin: Int
+        get() = p.getInt("phoneFree", 120)
+        set(v) = p.edit().putInt("phoneFree", v).apply()
+    /** Tiempo de hoy con la pantalla encendida y desbloqueada (cualquier app, también Punto). */
+    val phoneUsedMs: Long
+        get() = if (p.getString("pday", "") == today()) p.getLong("pused", 0L) else 0L
+    fun addPhoneUsage(ms: Long) {
+        val d = today()
+        val base = if (p.getString("pday", "") == d) p.getLong("pused", 0L) else 0L
+        p.edit().putString("pday", d).putLong("pused", base + ms).apply()
+    }
+    /** ¿Ya se gastó el uso libre de hoy? A partir de ahí, cada vez que se enciende la pantalla pide problemas. */
+    val phoneOverFree get() = phoneUsedMs >= phoneFreeMin * 60_000L
+    fun phoneGate(pkg: String) = phoneLock && phoneOverFree && needPhone && !alwaysFree(pkg) && pkg !in exempt
 
     /** Temporizadores especiales: minutos al día para apps concretas (p. ej. YouTube 60, Google 5). */
     var appLimits: Map<String, Int>
@@ -258,6 +272,13 @@ class BlockerService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         val kg = getSystemService(KeyguardManager::class.java)
         if (!pm.isInteractive || kg.isKeyguardLocked) return
+        // uso total del móvil (para el bloqueo del móvil): cuenta todo, también Punto
+        if (b.phoneLock) {
+            val wasOver = b.phoneOverFree
+            b.addPhoneUsage(dt)
+            // justo al acabarse el tiempo libre, la app que esté abierta también pide problemas
+            if (!wasOver && b.phoneOverFree) b.needPhone = true
+        }
         val pkg = fg ?: return
         // Punto, teléfono y ajustes nunca se bloquean (hay que poder llamar en una emergencia)
         if (b.alwaysFree(pkg)) { updateNotification(); return }

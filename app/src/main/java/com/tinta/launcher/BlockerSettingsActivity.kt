@@ -113,7 +113,19 @@ class BlockerSettingsActivity : Activity() {
             if (!b.phoneLock) { b.phoneLock = true; Blocker.sync(this); build() }
             else require(3, "QUITAR EL BLOQUEO DEL MOVIL") { b.phoneLock = false; Blocker.sync(this) }
         }
-        para("Cada vez que apagas la pantalla, la primera app que abras pide 3 problemas sencillos: cuentas de dos cifras o mate en 1. " +
+        val freeOpts = listOf(0, 30, 60, 90, 120, 180, 240, 300)
+        row("USO LIBRE AL DIA", if (b.phoneFreeMin == 0) "NINGUNO · SIEMPRE BLOQUEA" else fmt(b.phoneFreeMin) +
+                " · HOY ${fmt((b.phoneUsedMs / 60_000L).toInt())}", accent = b.phoneLock && b.phoneOverFree) {
+            pick("Uso libre del móvil al día", freeOpts.map { if (it == 0) "Ninguno (bloquear siempre)" else fmt(it).lowercase() },
+                freeOpts.indexOf(b.phoneFreeMin)) { i ->
+                val v = freeOpts[i]
+                // menos tiempo libre es gratis; más cuesta 3 problemas
+                if (v <= b.phoneFreeMin || !b.phoneLock) b.phoneFreeMin = v
+                else require(3, "USO LIBRE DEL MOVIL ${fmt(v)}") { b.phoneFreeMin = v }
+            }
+        }
+        para("Durante el uso libre el móvil funciona normal. Cuando lo gastas, cada vez que apagas la pantalla la primera app que abras " +
+            "pide 3 problemas sencillos: cuentas de dos cifras o mate en 1. Cuenta todo el tiempo con la pantalla encendida y se reinicia cada día. " +
             "Punto, el teléfono y los ajustes nunca se bloquean, para poder llamar en una emergencia.")
 
         section("APPS LIBRES")

@@ -1,7 +1,12 @@
-45
-7.38
+46
+7.39
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.39
+- Bloqueo del movil con uso libre al dia (de serie 2 h; opciones de nada a 5 h). Mientras no lo gastes el movil va normal; al gastarlo, cada vez que enciendes la pantalla la primera app pide los problemas sencillos.
+- Cuenta todo el tiempo con la pantalla encendida y desbloqueada, y vuelve a cero cada dia.
+- Bajar el uso libre es gratis; subirlo cuesta 3 problemas.
 
 7.38
 - Dos puntos de la hora en celda estrecha: linea fina en el centro de un hueco de 3 columnas (el fondo de puntos apagados tambien de 3). La hora queda mas compacta y centrada.
