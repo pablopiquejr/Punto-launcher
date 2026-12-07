@@ -478,7 +478,10 @@ object Generator {
 
     private fun games(rnd: Random): F {
         val seed = rnd.nextInt()
-        return when (rnd.nextInt(3)) {
+        // sobre todo estética arcade: bloques que caen, rompeladrillos y laberinto; a veces bichos, mando o serpiente
+        val kind = intArrayOf(3, 4, 5, 3, 4, 5, 3, 4, 5, 0, 1, 2).let { it[rnd.nextInt(it.size)] }
+        when (kind) { 3 -> return fallingBlocks(rnd); 4 -> return brickBreaker(rnd); 5 -> return maze(rnd) }
+        return when (kind) {
             0 -> { // bichos de píxeles inventados (simétricos, cada uno distinto) que avanzan a saltos
                 val n = rnd.nextInt(2, 4)
                 val spr = Array(n) { Array(2) { IntArray(7) } } // 2 fotogramas, 7 filas de 7 bits
@@ -569,6 +572,223 @@ object Generator {
                     }
                 }
                 snake
+            }
+        }
+    }
+
+    /** Bloque de píxel: celda de lado [g] con un hueco fino entre celdas para que se vean los ladrillos. */
+    private fun inCell(fx: Float, fy: Float) = fx > 0.12f && fx < 0.95f && fy > 0.12f && fy < 0.95f
+
+    private fun fallingBlocks(rnd: Random): F {
+        // tablero de 10×18; una IA sencilla coloca piezas de 4 casillas, completa líneas y las borra
+        val W = 10; val H = 18
+        val shapes = listOf(
+            listOf(0 to 0, 1 to 0, 2 to 0, 3 to 0), listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1),
+            listOf(1 to 0, 0 to 1, 1 to 1, 2 to 1), listOf(0 to 0, 0 to 1, 1 to 1, 2 to 1),
+            listOf(2 to 0, 0 to 1, 1 to 1, 2 to 1), listOf(1 to 0, 2 to 0, 0 to 1, 1 to 1), listOf(0 to 0, 1 to 0, 1 to 1, 2 to 1))
+        fun rot(p: List<Pair<Int, Int>>, k: Int): List<Pair<Int, Int>> {
+            var q = p
+            repeat(k) { q = q.map { (x, y) -> -y to x } }
+            val mx = q.minOf { it.first }; val my = q.minOf { it.second }
+            return q.map { (x, y) -> x - mx to y - my }
+        }
+        class Drop(val board: BooleanArray, val cells: List<Pair<Int, Int>>, val x: Int, val y: Int, val cleared: List<Int>)
+        val drops = ArrayList<Drop>()
+        var board = BooleanArray(W * H)
+        fun fits(b: BooleanArray, c: List<Pair<Int, Int>>, x: Int, y: Int) =
+            c.all { (cx, cy) -> val X = x + cx; val Y = y + cy; X in 0 until W && Y < H && (Y < 0 || !b[Y * W + X]) }
+        repeat(70) {
+            val base = shapes[rnd.nextInt(shapes.size)]
+            var best: Triple<List<Pair<Int, Int>>, Int, Int>? = null; var bestScore = Float.MAX_VALUE
+            for (k in 0 until 4) {
+                val c = rot(base, k)
+                for (x in 0..W - c.maxOf { it.first } - 1) {
+                    var y = -2
+                    if (!fits(board, c, x, y)) continue
+                    while (fits(board, c, x, y + 1)) y++
+                    val b = board.copyOf(); c.forEach { (cx, cy) -> if (y + cy >= 0) b[(y + cy) * W + x + cx] = true }
+                    var holes = 0; var agg = 0; var lines = 0; var bump = 0; var prevH = -1
+                    for (col in 0 until W) {
+                        var top = H; for (row in 0 until H) if (b[row * W + col]) { top = row; break }
+                        val hgt = H - top; agg += hgt
+                        if (prevH >= 0) bump += abs(hgt - prevH); prevH = hgt
+                        for (row in top until H) if (!b[row * W + col]) holes++
+                    }
+                    for (row in 0 until H) if ((0 until W).all { b[row * W + it] }) lines++
+                    val score = agg * 0.5f + holes * 3.5f + bump * 0.3f - lines * 6f + rnd.nextFloat() * 0.8f
+                    if (score < bestScore) { bestScore = score; best = Triple(c, x, y) }
+                }
+            }
+            val (c, x, y) = best ?: run { board = BooleanArray(W * H); return@repeat }
+            val after = board.copyOf(); c.forEach { (cx, cy) -> if (y + cy >= 0) after[(y + cy) * W + x + cx] = true }
+            val full = (0 until H).filter { row -> (0 until W).all { after[row * W + it] } }
+            drops += Drop(board, c, x, y, full)
+            // se quitan las líneas llenas y lo de arriba baja
+            val nb = BooleanArray(W * H); var dst = H - 1
+            for (row in H - 1 downTo 0) if (row !in full) { for (col in 0 until W) nb[dst * W + col] = after[row * W + col]; dst-- }
+            board = nb
+            if ((0 until W).any { board[2 * W + it] }) board = BooleanArray(W * H) // casi lleno: tablero nuevo
+        }
+        val D = 1.6f // segundos por pieza
+        val cx = rnd.f(0.45f, 0.55f); val cyK = rnd.f(0.62f, 0.68f)
+        val g = 0.052f
+        return { u, v, a, _, _, t ->
+            val bw = W * g; val bh = H * g
+            val x0 = cx - bw / 2; val y0 = a * cyK - bh / 2
+            val X = u - x0; val Y = v * a - y0
+            if (X < -0.03f || X > bw + 0.03f || Y < -0.03f || Y > bh + 0.03f) 0f
+            else if (X < 0f || X > bw || Y > bh) 0.35f // pozo (abierto por arriba)
+            else if (Y < 0f) 0f
+            else {
+                val k = (((t / D).toInt() + 24) % drops.size) // empieza con la partida ya avanzada
+                val fr = (t / D) % 1f
+                val d = drops[k]
+                val col = (X / g).toInt().coerceIn(0, W - 1); val row = (Y / g).toInt().coerceIn(0, H - 1)
+                val fx = X / g - col; val fy = Y / g - row
+                // la pieza cae (a saltos de una casilla) en el 80 % del tiempo y luego parpadean las líneas hechas
+                val fall = (fr / 0.8f).coerceAtMost(1f)
+                val py = (-2 + ((d.y + 2) * fall)).toInt()
+                val inPiece = d.cells.any { (ccx, ccy) -> d.x + ccx == col && py + ccy == row }
+                val landed = fr >= 0.8f
+                val inBoard = d.board[row * W + col] || (landed && d.cells.any { (ccx, ccy) -> d.x + ccx == col && d.y + ccy == row })
+                when {
+                    !inCell(fx, fy) -> 0f
+                    landed && row in d.cleared -> if (((t * 10f).toInt() % 2) == 0) 1f else 0.2f
+                    inPiece && !landed -> 1f
+                    inBoard -> 0.6f
+                    else -> 0f
+                }
+            }
+        }
+    }
+
+    private fun brickBreaker(rnd: Random): F {
+        // muro de ladrillos, pala que sigue a la bola y bola que rebota rompiéndolos
+        val C = 6; val R = 5
+        val bw = rnd.f(0.72f, 0.82f); val cx = 0.5f
+        val cyK = rnd.f(0.6f, 0.66f); val bh = 0.95f
+        val bricks = BooleanArray(C * R) { true }
+        var bx = 0.5f; var by = 0.8f; var vx = 0.33f * (if (rnd.nextBoolean()) 1 else -1); var vy = -0.42f
+        var px = 0.5f
+        var simT = -1f
+        fun reset() { bricks.fill(true); bx = 0.5f; by = 0.8f; vx = abs(vx); vy = -0.42f }
+        fun stepSim(dt: Float) {
+            // coordenadas del campo: x 0..1, y 0..1 (alto de campo)
+            val oy = by
+            bx += vx * dt; by += vy * dt
+            if (bx < 0.02f) { bx = 0.02f; vx = abs(vx) }; if (bx > 0.98f) { bx = 0.98f; vx = -abs(vx) }
+            if (by < 0.02f) { by = 0.02f; vy = abs(vy) }
+            // pala en y = 0.92 que va hacia la bola con algo de retraso
+            px += ((bx - px) * 4f * dt).coerceIn(-0.6f * dt, 0.6f * dt)
+            if (by > 0.9f && vy > 0f && abs(bx - px) < 0.12f) { vy = -abs(vy); vx = ((bx - px) / 0.12f * 0.45f).let { if (abs(it) < 0.12f) 0.12f * (if (vx < 0) -1 else 1) else it } }
+            if (by > 1f) { by = 0.85f; vy = -abs(vy) } // por si acaso: nunca se pierde
+            // ladrillos entre y = 0.08 y 0.38
+            val cc = (bx * C).toInt(); val rr = ((by - 0.08f) / 0.3f * R).toInt()
+            if (by in 0.08f..0.38f && cc in 0 until C && rr in 0 until R && bricks[rr * C + cc]) {
+                bricks[rr * C + cc] = false; vy = -vy; by = oy // rebota sin meterse en el muro
+                if (bricks.none { it }) reset()
+            }
+        }
+        return { u, v, a, _, _, t ->
+            if (t < simT) { reset(); simT = 0f }
+            if (simT < 0f) simT = 0f
+            var n = 0
+            while (simT + 0.02f <= t && n < 400) { stepSim(0.02f); simT += 0.02f; n++ }
+            if (n >= 400) simT = t
+            val fh = bh
+            val x0 = cx - bw / 2; val y0 = a * cyK - fh / 2
+            val X = (u - x0) / bw; val Y = (v * a - y0) / fh
+            when {
+                X < -0.03f || X > 1.03f || Y < -0.03f || Y > 1.02f -> 0f
+                X < 0f || X > 1f || Y < 0f -> 0.5f // paredes y techo
+                Y in 0.08f..0.38f -> {
+                    val cc = (X * C).toInt().coerceIn(0, C - 1); val rr = ((Y - 0.08f) / 0.3f * R).toInt().coerceIn(0, R - 1)
+                    val fx = X * C - cc; val fy = (Y - 0.08f) / 0.3f * R - rr
+                    if (bricks[rr * C + cc] && fx > 0.1f && fx < 0.9f && fy > 0.22f && fy < 0.85f) (if (rr % 2 == 0) 0.8f else 0.5f) else
+                        if (hypot((X - bx) * bw, (Y - by) * fh) < 0.022f) 1f else 0f
+                }
+                abs(Y - 0.93f) < 0.012f && abs(X - px) < 0.12f -> 1f
+                hypot((X - bx) * bw, (Y - by) * fh) < 0.022f -> 1f
+                else -> 0f
+            }
+        }
+    }
+
+    private fun maze(rnd: Random): F {
+        // laberinto con puntitos; un comecocos cuadrado (inventado) se los va comiendo y dos perseguidores rondan
+        val C = 9; val R = 13
+        val wallE = Array(R) { BooleanArray(C) { true } }; val wallS = Array(R) { BooleanArray(C) { true } }
+        val seen = Array(R) { BooleanArray(C) }
+        val route = ArrayList<Int>()
+        fun carve(x: Int, y: Int) {
+            seen[y][x] = true; route += y * C + x
+            for ((dx, dy) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1).shuffled(rnd)) {
+                val nx = x + dx; val ny = y + dy
+                if (nx !in 0 until C || ny !in 0 until R || seen[ny][nx]) continue
+                when { dx == 1 -> wallE[y][x] = false; dx == -1 -> wallE[y][nx] = false; dy == 1 -> wallS[y][x] = false; else -> wallS[ny][x] = false }
+                carve(nx, ny); route += y * C + x // vuelta atrás: el recorrido pasa por todas las casillas
+            }
+        }
+        carve(C / 2, R / 2)
+        // algunos atajos para que no sea un laberinto "perfecto" y se vea más de arcade
+        repeat(C * R / 6) { val x = rnd.nextInt(C - 1); val y = rnd.nextInt(R - 1); if (rnd.nextBoolean()) wallE[y][x] = false else wallS[y][x] = false }
+        val first = IntArray(C * R) { Int.MAX_VALUE }
+        route.forEachIndexed { i, c -> if (first[c] == Int.MAX_VALUE) first[c] = i }
+        // perseguidores: paseos al azar por pasillos abiertos
+        fun walk(start: Int, n: Int): IntArray {
+            val out = IntArray(n); var c = start; var prev = -1
+            for (i in 0 until n) {
+                out[i] = c
+                val x = c % C; val y = c / C
+                val opts = ArrayList<Int>()
+                if (x < C - 1 && !wallE[y][x]) opts += c + 1
+                if (x > 0 && !wallE[y][x - 1]) opts += c - 1
+                if (y < R - 1 && !wallS[y][x]) opts += c + C
+                if (y > 0 && !wallS[y - 1][x]) opts += c - C
+                val good = opts.filter { it != prev }.ifEmpty { opts }
+                prev = c; c = good[rnd.nextInt(good.size)]
+            }
+            return out
+        }
+        val ghosts = listOf(walk(0, 400), walk(C * R - 1, 400))
+        val routeA = route.toIntArray()
+        val stepT = 0.28f
+        val loop = route.size + 6
+        val cyK = rnd.f(0.6f, 0.66f)
+        val g = 0.088f
+        return { u, v, a, _, _, t ->
+            val mw = C * g; val mh = R * g
+            val x0 = 0.5f - mw / 2; val y0 = a * cyK - mh / 2
+            val X = u - x0; val Y = v * a - y0
+            if (X < -0.02f || X > mw + 0.02f || Y < -0.02f || Y > mh + 0.02f) 0f
+            else {
+                val col = (X / g).toInt().coerceIn(0, C - 1); val row = (Y / g).toInt().coerceIn(0, R - 1)
+                val fx = X / g - col; val fy = Y / g - row
+                val w = 0.2f
+                val wall = X < 0.014f || Y < 0.014f || X > mw - 0.014f || Y > mh - 0.014f ||
+                    (fx > 1f - w && wallE[row][col]) || (fx < w && col > 0 && wallE[row][col - 1]) ||
+                    (fy > 1f - w && wallS[row][col]) || (fy < w && row > 0 && wallS[row - 1][col])
+                if (wall) 0.45f else {
+                    val step = t / stepT
+                    val i = step.toInt() % loop; val fr = step % 1f
+                    fun pos(path: IntArray, k: Int): Pair<Float, Float> {
+                        val a0 = path[k.coerceAtMost(path.size - 1)]; val a1 = path[(k + 1).coerceAtMost(path.size - 1)]
+                        return ((a0 % C) + ((a1 % C) - (a0 % C)) * fr + 0.5f) * g to ((a0 / C) + ((a1 / C) - (a0 / C)) * fr + 0.5f) * g
+                    }
+                    val (ex, ey) = pos(routeA, i)
+                    val dE = maxOf(abs(X - ex), abs(Y - ey))
+                    var m = 0f
+                    // comecocos cuadrado con un "ojo" que parpadea
+                    if (dE < g * 0.32f) m = if (abs(X - ex - g * 0.08f) < 0.012f && abs(Y - ey + g * 0.1f) < 0.012f && (t * 3f).toInt() % 3 != 0) 0.1f else 1f
+                    for ((gi, gp) in ghosts.withIndex()) {
+                        val gk = (step.toInt() + gi * 37) % (gp.size - 1)
+                        val (gx, gy) = pos(gp, gk)
+                        val dd = abs(X - gx) + abs(Y - gy)
+                        if (dd < g * 0.36f && dd > g * 0.18f) m = maxOf(m, 0.85f) // rombo hueco
+                    }
+                    if (m == 0f && first[row * C + col] > i && hypot(fx - 0.5f, fy - 0.5f) < 0.16f) m = 0.5f // puntito por comer
+                    m
+                }
             }
         }
     }

@@ -115,7 +115,7 @@ class ScreenshotTest {
     @Test fun a4b_temas_nuevos() {
         val ids = listOf("gato", "perro", "ciervo", "pajaros", "peces", "buho", "ballena").map { Generator.id(listOf(it), 21) } +
             Generator.id(listOf("perro", "montana"), 4) + Generator.id(listOf("ciervo", "naturaleza"), 6) + Generator.id(listOf("ballena", "pajaros"), 3) +
-            listOf(1, 2).flatMap { k -> listOf(Generator.id(listOf("informatica"), k * 13), Generator.id(listOf("videojuegos"), k * 17)) } +
+            (1..12).map { k -> Generator.id(listOf("videojuegos"), k * 17) } +
             Generator.id(listOf("montana", "ciudad"), 9) + Generator.id(listOf("videojuegos", "espacio"), 10) +
             Generator.id(listOf("naturaleza", "informatica"), 11) + Generator.id(listOf("informatica", "videojuegos"), 12) +
             Generator.id(listOf("mar", "amor"), 8) + Generator.id(listOf("musica", "geometrico"), 5)

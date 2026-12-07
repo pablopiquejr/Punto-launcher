@@ -97,6 +97,8 @@ ciudad, naturaleza, geométrico, amor, informática, videojuegos y animales: gat
 búho y ballena) y unos colores, y Punto dibuja una figura
 original de puntos; cada «Otra versión» sale distinta. Al mezclar dos temas cada uno va en su sitio: el paisaje
 abajo y la figura encima, dos paisajes escalonados o dos figuras una sobre otra, sin solaparse. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
+Videojuegos va sobre todo en estética arcade: bloques que caen y completan líneas, rompeladrillos con bola y
+pala, o laberinto con un comecocos que se come los puntos (personajes propios, no los de ningún juego).
 Todos se animan si el fondo animado está activado.
 
 ## Accesos de inicio
