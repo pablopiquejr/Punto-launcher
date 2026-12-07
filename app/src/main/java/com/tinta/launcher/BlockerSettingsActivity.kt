@@ -121,11 +121,21 @@ class BlockerSettingsActivity : Activity() {
         section("PERMISOS")
         val usage = Blocker.hasUsageAccess(this)
         row("ACCESO A USO", if (usage) "SI" else "NO · ACTIVAR", accent = !usage) {
-            open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            // directo a la ficha de Punto si el móvil lo admite; si no, a la lista
+            try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         }
         val overlay = Blocker.hasOverlay(this)
         row("MOSTRAR ENCIMA DE APPS", if (overlay) "SI" else "NO · ACTIVAR", accent = !overlay) {
             open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !(usage && overlay)) {
+            // Android bloquea estos permisos en apps instaladas desde un APK hasta permitir los «ajustes restringidos»
+            row("¿SALE GRIS O NO TE DEJA?", "PERMITIR AJUSTES RESTRINGIDOS >", accent = true) {
+                android.widget.Toast.makeText(this, "Toca ⋮ arriba a la derecha › «Permitir ajustes restringidos». Luego vuelve aquí y activa los permisos.",
+                    android.widget.Toast.LENGTH_LONG).show()
+                open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             val notif = Blocker.hasNotifications(this)
