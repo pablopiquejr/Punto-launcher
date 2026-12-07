@@ -14,6 +14,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import kotlin.math.abs
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -197,17 +198,23 @@ class LifeActivity : Activity() {
         }
         bar.addView(DotParagraph(this).apply {
             dot = dp(1.5f); color = pal.dim; setPadding(0, px(12f), 0, px(4f))
-            text = "TOCA O ARRASTRA PARA DAR VIDA A LAS CASILLAS. CADA PUNTO VIVO CON 2 O 3 VECINOS SIGUE VIVO; UNO MUERTO CON 3 NACE."
+            text = "TOCA O ARRASTRA PARA DAR VIDA A LAS CASILLAS. CADA PUNTO VIVO CON 2 O 3 VECINOS SIGUE VIVO; UNO MUERTO CON 3 NACE. " +
+                "CON + ARRASTRA LA FIGURA A SU SITIO Y SUELTA."
         })
         val row1 = LinearLayout(this)
         playBtn = btn("PROBAR") { togglePlay() }
         row1.addView(btn("<", true) { finish() })
         row1.addView(playBtn)
-        row1.addView(btn("AZAR") { stop(); board.randomize(); board.invalidate() })
-        row1.addView(btn("BORRAR") { stop(); board.cells.fill(false); board.invalidate() })
+        row1.addView(btn("AZAR") { stop(); board.cancelPlacing(); board.randomize(); board.invalidate() })
+        row1.addView(btn("BORRAR") { stop(); board.cancelPlacing(); board.cells.fill(false); board.invalidate() })
         val row2 = LinearLayout(this)
         // un botón añade la figura elegida y el otro abre la lista para cambiarla
-        figBtn = btn("+ " + Life.figures[figIdx].first) { stop(); board.stamp(Life.figures[figIdx].second) }
+        figBtn = btn("+ " + Life.figures[figIdx].first) {
+            stop()
+            // primer toque: aparece la figura en un hueco libre y se puede arrastrar; segundo: se queda ahí
+            if (board.placing == null) { if (board.startPlacing(Life.figures[figIdx].second)) figBtn.text = "PONER AQUÍ" }
+            else board.commit()
+        }
         row2.addView(figBtn)
         row2.addView(btn("CAMBIAR", true) { pickFigure() })
         bar.addView(row1); bar.addView(row2)
@@ -230,11 +237,15 @@ class LifeActivity : Activity() {
         Dialogs.builder(this, pal.isLight).setTitle("Figura para añadir")
             .setItems(names.toTypedArray()) { _, w ->
                 figIdx = w
-                figBtn.text = "+ " + Life.figures[w].first
+                if (board.placing != null) board.startPlacing(Life.figures[w].second) // cambia la que estás colocando
+                else figBtn.text = "+ " + Life.figures[w].first
             }.show()
     }
 
-    private fun togglePlay() { if (sim != null) stop() else play() }
+    private fun togglePlay() { board.cancelPlacing(); if (sim != null) stop() else play() }
+
+    /** Fin de colocar una figura: el botón vuelve a "+ FIGURA". */
+    private fun placed() { figBtn.text = "+ " + Life.figures[figIdx].first }
 
     private fun play() {
         if (board.cells.none { it }) { Toast.makeText(this, "Enciende alguna casilla primero", Toast.LENGTH_SHORT).show(); return }
@@ -252,7 +263,7 @@ class LifeActivity : Activity() {
     override fun onPause() { super.onPause(); stop() }
 
     private fun use() {
-        stop()
+        stop(); board.commit()
         if (board.cells.none { it }) { Toast.makeText(this, "Enciende alguna casilla primero", Toast.LENGTH_SHORT).show(); return }
         val n = Life.save(this, Life.Seed(board.cols, board.rows, board.cells.copyOf()))
         cfg.wallpaper = "${cfg.wallpaper.substringBefore('/')}/vida-$n"
@@ -298,13 +309,71 @@ class LifeActivity : Activity() {
             for (i in cells.indices) cells[i] = r.nextFloat() < 0.22f
         }
 
-        /** Pone una figura en un sitio libre al azar (por encima de los botones). */
-        fun stamp(fig: List<Pair<Int, Int>>) {
-            val fw = fig.maxOf { it.first } + 1; val fh = fig.maxOf { it.second } + 1
+        // ---- colocar figuras: vista previa que sigue al dedo y nunca se monta sobre otra
+        var placing: List<Pair<Int, Int>>? = null; private set
+        private var px0 = 0; private var py0 = 0
+        private var placeOk = true
+
+        private fun size(fig: List<Pair<Int, Int>>) = (fig.maxOf { it.first } + 1) to (fig.maxOf { it.second } + 1)
+
+        /** ¿Cabe [fig] con su esquina en (x0, y0) sin tocar ninguna casilla viva (ni siquiera de lado)? */
+        fun free(fig: List<Pair<Int, Int>>, x0: Int, y0: Int): Boolean {
+            val (fw, fh) = size(fig)
+            if (x0 < 0 || y0 < 0 || x0 + fw > cols || y0 + fh > rows) return false
+            // un margen de una casilla para que no se toquen y se estropeen al arrancar
+            for (y in y0 - 1..y0 + fh) for (x in x0 - 1..x0 + fw) {
+                if (x !in 0 until cols || y !in 0 until rows) continue
+                if (cells[y * cols + x]) return false
+            }
+            return true
+        }
+
+        /** El hueco libre más cercano a (x0, y0), o null si no queda sitio. */
+        fun nearestFree(fig: List<Pair<Int, Int>>, x0: Int, y0: Int): Pair<Int, Int>? {
+            if (free(fig, x0, y0)) return x0 to y0
+            for (d in 1..maxOf(cols, rows)) {
+                var best: Pair<Int, Int>? = null; var bd = Int.MAX_VALUE
+                for (y in y0 - d..y0 + d) for (x in x0 - d..x0 + d) {
+                    if (maxOf(abs(x - x0), abs(y - y0)) != d || !free(fig, x, y)) continue
+                    val dd = (x - x0) * (x - x0) + (y - y0) * (y - y0)
+                    if (dd < bd) { bd = dd; best = x to y }
+                }
+                if (best != null) return best
+            }
+            return null
+        }
+
+        /** Empieza a colocar [fig]: aparece en un hueco libre (por encima de los botones). */
+        fun startPlacing(fig: List<Pair<Int, Int>>): Boolean {
+            val (fw, fh) = size(fig)
             val r = Random(System.nanoTime())
-            val maxY = (rows * 0.62f).toInt() - fh
-            val x0 = r.nextInt(1, maxOf(2, cols - fw - 1)); val y0 = r.nextInt(2, maxOf(3, maxY))
-            for ((x, y) in fig) { val cx = (x0 + x) % cols; val cy = (y0 + y) % rows; cells[cy * cols + cx] = true }
+            val maxY = maxOf(1, (rows * 0.62f).toInt() - fh)
+            val spot = nearestFree(fig, r.nextInt(0, maxOf(1, cols - fw)), r.nextInt(0, maxY))
+            if (spot == null) { Toast.makeText(context, "No queda sitio libre para la figura", Toast.LENGTH_SHORT).show(); return false }
+            placing = fig; px0 = spot.first; py0 = spot.second; placeOk = true
+            invalidate(); return true
+        }
+
+        /** Deja la figura donde está la vista previa (o en el hueco libre más cercano). */
+        fun commit() {
+            val fig = placing ?: return
+            val spot = nearestFree(fig, px0, py0)
+            if (spot == null) Toast.makeText(context, "No queda sitio libre para la figura", Toast.LENGTH_SHORT).show()
+            else for ((x, y) in fig) cells[(spot.second + y) * cols + spot.first + x] = true
+            placing = null; placed(); invalidate()
+        }
+
+        fun cancelPlacing() { if (placing != null) { placing = null; placed(); invalidate() } }
+
+        /** Para pruebas y para AZAR: pone [fig] directamente en un hueco libre. */
+        fun stamp(fig: List<Pair<Int, Int>>) { if (startPlacing(fig)) commit() }
+
+        private fun moveGhost(x: Float, y: Float) {
+            val fig = placing ?: return
+            val (fw, fh) = size(fig)
+            val c = Math.round((x - offX) / pitch); val r = Math.round((y - offY) / pitch)
+            px0 = (c - fw / 2).coerceIn(0, maxOf(0, cols - fw)); py0 = (r - fh / 2).coerceIn(0, maxOf(0, rows - fh))
+            placeOk = free(fig, px0, py0)
             invalidate()
         }
 
@@ -315,6 +384,15 @@ class LifeActivity : Activity() {
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (sim != null) { if (e.action == MotionEvent.ACTION_DOWN) stop(); return true }
+            if (placing != null) {
+                // colocando: la figura sigue al dedo y se queda al soltar
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> moveGhost(e.x, e.y)
+                    MotionEvent.ACTION_UP -> { moveGhost(e.x, e.y); commit() }
+                    MotionEvent.ACTION_CANCEL -> invalidate()
+                }
+                return true
+            }
             val i = cellAt(e.x, e.y)
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { if (i >= 0) { paintMode = !cells[i]; cells[i] = paintMode; last = i; invalidate() } }
@@ -336,6 +414,11 @@ class LifeActivity : Activity() {
                 val cx = offX + x * pitch; val cy = offY + r * pitch
                 if (on) { paint.color = pal.hot; paint.alpha = 255; c.drawCircle(cx, cy, pitch * 0.36f, paint) }
                 else { paint.color = pal.dot; paint.alpha = 40; c.drawCircle(cx, cy, pitch * 0.18f, paint) }
+            }
+            // vista previa de la figura que estás colocando: en color si cabe, tenue si toca otra
+            placing?.let { fig ->
+                paint.color = if (placeOk) pal.accent else pal.dim; paint.alpha = if (placeOk) 255 else 160
+                for ((x, y) in fig) c.drawCircle(offX + (px0 + x) * pitch, offY + (py0 + y) * pitch, pitch * 0.36f, paint)
             }
         }
     }

@@ -575,9 +575,34 @@ class ScreenshotTest {
         btn.text = "+ " + Life.figures[last].first
         val board = cls.getDeclaredField("board").apply { isAccessible = true }.get(a)
         val cells = board.javaClass.getDeclaredField("cells").apply { isAccessible = true }.get(board) as BooleanArray
+        // "+" saca la figura para colocarla; volver a pulsar la deja. Dos veces = dos copias que no se tocan
+        btn.performClick(); org.junit.Assert.assertEquals("PONER AQUÍ", btn.text.toString()); btn.performClick()
         btn.performClick(); btn.performClick()
-        org.junit.Assert.assertTrue(cells.count { it } > Life.figures[last].second.size) // dos copias (pueden solaparse algo)
-        org.junit.Assert.assertEquals("+ PENTADECATLON", btn.text.toString()) // no cambia sola al añadir
+        val n = Life.figures[last].second.size
+        org.junit.Assert.assertEquals("sin solaparse", n * 2, cells.count { it })
+        org.junit.Assert.assertEquals("+ PENTADECATLON", btn.text.toString())
+        // arrastrar y soltar: la figura queda donde sueltas el dedo
+        val bv = board as View
+        val cols = board.javaClass.getDeclaredField("cols").apply { isAccessible = true }.getInt(board)
+        val pitch = board.javaClass.getDeclaredField("pitch").apply { isAccessible = true }.getFloat(board)
+        val offX = board.javaClass.getDeclaredField("offX").apply { isAccessible = true }.getFloat(board)
+        val offY = board.javaClass.getDeclaredField("offY").apply { isAccessible = true }.getFloat(board)
+        java.util.Arrays.fill(cells, false)
+        fun touch(act: Int, c: Int, r: Int) {
+            val ev = android.view.MotionEvent.obtain(0, 0, act, offX + c * pitch, offY + r * pitch, 0)
+            bv.dispatchTouchEvent(ev); ev.recycle()
+        }
+        val glider = Life.figures[0].second
+        cls.getDeclaredField("figIdx").apply { isAccessible = true }.setInt(a, 0)
+        btn.performClick()
+        touch(0, 5, 10); touch(2, 8, 12)
+        save(a, "37c_vida_colocando")
+        touch(1, 9, 14) // dedo abajo, mueve, suelta en (9,14)
+        // el centro de la figura de 3×3 queda bajo el dedo: esquina en (8,13)
+        for ((x, y) in glider) org.junit.Assert.assertTrue("planeador en su sitio", cells[(13 + y) * cols + 8 + x])
+        // soltar otra justo encima: se aparta al hueco libre más cercano, sin tocar la primera
+        btn.performClick(); touch(0, 9, 14); touch(1, 9, 14)
+        org.junit.Assert.assertEquals(glider.size * 2, cells.count { it })
         save(a, "37b_vida_figura")
         ctrl.pause().stop().destroy()
     }
