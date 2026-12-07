@@ -149,7 +149,7 @@ class WeatherView(ctx: Context) : View(ctx) {
         if (shown && LedGrid.active) LedGrid.claim(wloc[0] + cx, wloc[1] + cy, r, claimed, vis)
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.setMask(this, emptySet()) }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.forget(this) }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (!isVisible) LedGrid.setMask(this, emptySet())
@@ -188,6 +188,7 @@ class WeatherView(ctx: Context) : View(ctx) {
         dots(c, "${temp}°", textDot, top, fg)
         dots(c, s.label, labelDot, top + DotFont.H * textDot + 8 * d, dim)
         LedGrid.setMask(this, HashSet(claimed))
+        if (LedGrid.active) LedGrid.drawn(this, wloc[0], wloc[1], if (shown) vis else null)
     }
 
     private fun dots(c: Canvas, text: String, dot: Float, top: Float, color: Int) {

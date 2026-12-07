@@ -57,7 +57,35 @@ object LedGrid {
         onMaskChanged?.invoke()
     }
 
-    fun reset() { masks.clear(); taken = emptySet() }
+    fun reset() { masks.clear(); claimants.clear(); taken = emptySet() }
+
+    // ---- que ninguna reserva se quede vieja ----
+    // Una vista que se mueve sin redibujarse (se abre el teclado, scroll, cambia el diseño) dejaría sus
+    // bombillas apagadas en el sitio antiguo: parecerían píxeles muertos. Antes de cada fotograma se
+    // comprueba dónde está cada una y, si se ha movido o dejado de verse, se corrige.
+    private class Seen(val x: Int, val y: Int, val vis: android.graphics.Rect)
+    private val claimants = HashMap<android.view.View, Seen>()
+    private val tmpLoc = IntArray(2)
+    private val tmpVis = android.graphics.Rect()
+
+    /** Lo llama cada vista al dibujarse: posición en ventana y zona visible con la que reservó. */
+    fun drawn(v: android.view.View, x: Int, y: Int, vis: android.graphics.Rect?) {
+        claimants[v] = Seen(x, y, android.graphics.Rect(vis ?: android.graphics.Rect()))
+    }
+
+    fun forget(v: android.view.View) { claimants.remove(v); setMask(v, emptySet()) }
+
+    /** Antes de cada fotograma (desde el inicio). */
+    fun revalidate() {
+        if (claimants.isEmpty()) return
+        for ((v, s) in claimants.entries.toList()) {
+            if (!v.isAttachedToWindow) { forget(v); continue }
+            val shown = v.isShown && v.getGlobalVisibleRect(tmpVis)
+            if (!shown) { if (masks.containsKey(v)) setMask(v, emptySet()); continue }
+            v.getLocationInWindow(tmpLoc)
+            if (tmpLoc[0] != s.x || tmpLoc[1] != s.y || tmpVis != s.vis) v.invalidate()
+        }
+    }
 
     /** Tamaño de punto permitido más cercano a [dot] (o el mayor que no lo supere, si [floor]). */
     fun snap(dot: Float, floor: Boolean = false): Float {
@@ -87,7 +115,7 @@ class DotTextView(ctx: Context) : View(ctx) {
     private val claimed = HashSet<Long>()
     private val vis = android.graphics.Rect()
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.setMask(this, emptySet()) }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.forget(this) }
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (!isVisible) LedGrid.setMask(this, emptySet())
@@ -145,6 +173,7 @@ class DotTextView(ctx: Context) : View(ctx) {
         var top = paddingTop + (height - paddingTop - paddingBottom - DotFont.H * dot) / 2f
 
         if (!DotFont.canRender(text)) {
+            LedGrid.setMask(this, emptySet())
             fallback.color = color
             fallback.textSize = DotFont.H * dot * 1.15f
             val t = android.text.TextUtils.ellipsize(text, android.text.TextPaint(fallback), avail.toFloat(),
@@ -192,5 +221,53 @@ class DotTextView(ctx: Context) : View(ctx) {
             }
         }
         LedGrid.setMask(this, if (claiming) HashSet(claimed) else emptySet())
+        if (grid && LedGrid.active) LedGrid.drawn(this, loc[0], loc[1], if (claiming) vis else null)
+    }
+}
+
+/**
+ * [n] bombillas seguidas encendidas en [color], del mismo tamaño que los LEDs del fondo y sobre ellos
+ * (p. ej. los tres puntos de ajustes). Si la rejilla no está activa, usa [fallbackPitch].
+ */
+class BulbDots(ctx: android.content.Context, private val n: Int, color: Int) : android.view.View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    var fallbackPitch = 12f * d
+    private val loc = IntArray(2)
+    private val vis = android.graphics.Rect()
+    private val claimed = HashSet<Long>()
+    private val pitch get() = if (LedGrid.active) LedGrid.pitch else fallbackPitch
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = (n * pitch + paddingLeft + paddingRight).toInt()
+        val h = (pitch + paddingTop + paddingBottom).toInt()
+        setMeasuredDimension(resolveSize(w, wSpec), resolveSize(h, hSpec))
+    }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.forget(this) }
+
+    override fun onDraw(c: Canvas) {
+        val p = pitch
+        val r = p * 0.36f
+        // a la derecha del hueco y centrado en vertical
+        var x0 = width - paddingRight - (n - 1) * p - p / 2
+        var y0 = paddingTop + (height - paddingTop - paddingBottom) / 2f
+        claimed.clear()
+        val active = LedGrid.active
+        val shown = active && getGlobalVisibleRect(vis)
+        if (active) {
+            getLocationInWindow(loc)
+            x0 += LedGrid.shift(loc[0] + x0, LedGrid.ox, p)
+            y0 += LedGrid.shift(loc[1] + y0, LedGrid.oy, p)
+        }
+        for (i in 0 until n) {
+            val cx = x0 + i * p
+            c.drawCircle(cx, y0, r, paint)
+            if (shown) LedGrid.claim(loc[0] + cx, loc[1] + y0, r, claimed, vis)
+        }
+        if (active) {
+            LedGrid.setMask(this, HashSet(claimed))
+            LedGrid.drawn(this, loc[0], loc[1], if (shown) vis else null)
+        }
     }
 }

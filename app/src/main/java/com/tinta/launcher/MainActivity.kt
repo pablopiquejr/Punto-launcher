@@ -178,6 +178,7 @@ class MainActivity : Activity() {
         wallDrawable.taken = { LedGrid.taken }
         val r0 = root
         LedGrid.onMaskChanged = { r0.postInvalidateOnAnimation() }
+        r0.viewTreeObserver.addOnPreDrawListener { LedGrid.revalidate(); true }
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             // mismo origen que usa el fondo: el sobrante repartido a ambos lados
             val p = LedGrid.pitch
@@ -233,9 +234,8 @@ class MainActivity : Activity() {
         }
         val prompt = dots(4f, pal.accent).apply { text = ">"; align = 0; setPadding(0, 0, px(12f), 0) }
         query = dots(4f).apply { align = 0 }
-        val more = dots(4f, pal.fg).apply {
-            text = "···"; align = 2
-            setPadding(px(24f), px(12f), 0, px(12f))
+        val more = BulbDots(this, 3, pal.accent).apply {
+            setPadding(px(24f), px(10f), 0, px(10f))
             contentDescription = "Ajustes"
             setOnClickListener { openSettings() }
         }
