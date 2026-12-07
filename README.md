@@ -143,10 +143,9 @@ elemento (texto, icono del tiempo, botón de buscar) caen siempre sobre sus lín
 tengan otro tamaño. Los tamaños van por mitades (½, ¼, ⅛ del paso): un punto pequeño que
 cae entre dos LEDs del fondo queda siempre justo en el centro.
 
-### Tiempo restante en el Glyph (Nothing)
-Toca la notificación del bloqueo ("Hoy X de Y min · quedan Z") y pasa a ser un *Live Update* de Android 16
-con barra de progreso: se va llenando según gastas tu tiempo de hoy, y Nothing OS 4 la muestra en el Glyph
-(Glyph Progress), como hace con Google Maps. Vuelve a tocarla para quitarla.
+### Notificación del bloqueo
+Muestra la suma de todas las apps para el límite diario ("Todas: 45 min de 1 h · quedan 15 min") y lo que
+llevas hoy en la app que estás usando. Tocarla abre los ajustes de Bienestar.
 
 ## Capturas
 | Inicio | Buscador | Mate en 2 | Bloqueo |

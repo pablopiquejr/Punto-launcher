@@ -1,7 +1,10 @@
-52
-7.45
+53
+7.46
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.46
+- Quitada la barra de tiempo en el Glyph (no funcionaba). Tocar la notificacion del bloqueo ahora abre los ajustes de Bienestar.
 
 7.45
 - La notificacion del bloqueo muestra la suma de todas las apps para el limite general ("Todas: 45 min de 1 h · quedan 15 min") y debajo lo que llevas hoy en la app que estas usando ("YouTube: 20 min de 1 h", o "12 min hoy" si no tiene temporizador).
