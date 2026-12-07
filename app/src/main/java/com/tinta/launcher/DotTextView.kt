@@ -156,6 +156,9 @@ class DotTextView(ctx: Context) : View(ctx) {
 
     private var dotDrawn = 6f
     private val charW get() = (DotFont.W + 1) * dotDrawn
+    /** Los dos puntos usan una columna menos (celda de 4) para que sus 2 puntos de ancho queden centrados. */
+    private fun narrow(ch: Char) = ch == ':'
+    private fun narrowCount(t: CharSequence) = t.count { narrow(it) }
 
     /** 0 izquierda, 1 centro, 2 derecha */
     var align = 0
@@ -177,7 +180,7 @@ class DotTextView(ctx: Context) : View(ctx) {
             if (grid) dotDrawn = LedGrid.snap(dotDrawn, floor = true)
         } else dotDrawn = if (grid) LedGrid.snap(dot) else dot
         val dot = dotDrawn
-        val wantW = (n * charW + paddingLeft + paddingRight).toInt()
+        val wantW = (n * charW - narrowCount(text) * dot + paddingLeft + paddingRight).toInt()
         val wantH = (DotFont.H * dot + paddingTop + paddingBottom).toInt()
         setMeasuredDimension(resolveSize(wantW, wSpec), resolveSize(wantH, hSpec))
     }
@@ -204,7 +207,8 @@ class DotTextView(ctx: Context) : View(ctx) {
 
         val r = dot * radius
         val chars = s.length + reserve
-        var x0 = startX(chars * charW - (dot))
+        val textW = chars * charW - dot - narrowCount(s) * dot
+        var x0 = startX(textW)
         val claiming = grid && LedGrid.active && getGlobalVisibleRect(vis)
         claimed.clear()
         if (grid && LedGrid.active) {
@@ -212,7 +216,7 @@ class DotTextView(ctx: Context) : View(ctx) {
             getLocationInWindow(loc)
             var sx = LedGrid.shift(loc[0] + x0 + dot / 2, LedGrid.ox, dot)
             // que el ajuste no saque el texto de su caja
-            if (sx > 0 && x0 + chars * charW - dot + sx > width - paddingRight + 0.5f) sx -= dot
+            if (sx > 0 && x0 + textW + sx > width - paddingRight + 0.5f) sx -= dot
             if (sx < 0 && x0 + sx < paddingLeft - 0.5f) sx += dot
             x0 += sx
             top += LedGrid.shift(loc[1] + top + dot / 2, LedGrid.oy, dot)
@@ -220,13 +224,14 @@ class DotTextView(ctx: Context) : View(ctx) {
         s.forEachIndexed { i, ch ->
             val g = DotFont.glyph(ch)
             val on = if (i in accentChars) accent else color
-            for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) {
+            val cols = if (narrow(ch)) DotFont.W - 1 else DotFont.W
+            for (row in 0 until DotFont.H) for (col in 0 until cols) {
                 val lit = g[row * DotFont.W + col]
                 if (lit) paint.color = on else paint.color = ghost ?: continue
                 c.drawCircle(x0 + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
                 if (claiming) LedGrid.claim(loc[0] + x0 + col * dot + dot / 2, loc[1] + top + row * dot + dot / 2, r, claimed, vis)
             }
-            x0 += charW
+            x0 += if (narrow(ch)) charW - dot else charW
         }
         if (cursorOn && cursorBig && grid && LedGrid.active) {
             // cursor grande: con las mismas bombillas que el fondo (y que los tres puntos de ajustes)

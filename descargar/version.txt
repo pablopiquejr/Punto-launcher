@@ -1,11 +1,14 @@
-39
-7.32
+40
+7.33
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
 
+7.33
+- Los dos puntos de la hora vuelven a 2 puntos de ancho; su hueco tiene una columna menos para que queden centrados.
+
 7.32
 - El cursor que parpadea abajo son 6 bombillas (2 de ancho x 3 de alto) del tamaño de las del fondo.
-- Los dos puntos de la hora tienen 3 puntos de ancho y quedan centrados entre las cifras.
+- Los dos puntos de la hora con 3 puntos de ancho (se cambio en 7.33).
 
 7.31
 - El cursor que parpadea abajo es un cuadradito de 2x2 bombillas del mismo tamaño que las del fondo y los tres puntos.
