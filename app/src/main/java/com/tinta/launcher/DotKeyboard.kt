@@ -317,13 +317,17 @@ class KeyboardView(ctx: Context) : View(ctx) {
         val nfd = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
         if (text.length == 1 && nfd.length == 2 && MARKS.containsKey(nfd[1]) && DotFont.canRenderExact(nfd.substring(0, 1))) {
             val lowerCase = nfd[0].isLowerCase()
-            // en minúscula la marca cabe dentro del glifo (filas 0-1); en mayúscula va por encima
-            val shift = if (lowerCase) 0f else dot
-            val top = cy - DotFont.H * dot / 2f + shift + (if (lowerCase) 2 * dot else 0f)
+            // la marca va separada de la letra por una fila vacía (si no, í / ì / ï no se distinguen)
+            val shift = if (lowerCase) dot * 0.5f else dot * 1.5f
+            val top = cy - DotFont.H * dot / 2f + shift
             val left = cx - (DotFont.W * dot) / 2f
-            drawDots(c, nfd.substring(0, 1), cx, cy + shift, dot, color)
             paint.color = color
-            for ((col, row) in MARKS[nfd[1]]!!) c.drawCircle(left + col * dot + dot / 2, top + row * dot + dot / 2, dot * 0.42f, paint)
+            val g = DotFont.glyph(nfd[0])
+            // en minúscula se quitan las dos filas de arriba (el punto de la i): ahí va la marca
+            for (r in (if (lowerCase) 2 else 0) until DotFont.H) for (col in 0 until DotFont.W) if (g[r * DotFont.W + col])
+                c.drawCircle(left + col * dot + dot / 2, top + r * dot + dot / 2, dot * 0.42f, paint)
+            val k = if (lowerCase) 1 else -1
+            for ((col, row) in MARKS[nfd[1]]!!) c.drawCircle(left + col * dot + dot / 2, top + (row + k) * dot + dot / 2, dot * 0.42f, paint)
             return
         }
         val t = when {

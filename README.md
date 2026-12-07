@@ -91,18 +91,22 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
   Usa un servicio con una notificación mínima («Hoy X de 60 min»).
 - Límites honestos: quien desinstale Punto o le quite los permisos en Ajustes del sistema se salta el bloqueo.
 
+## Crear fondos
+*Ajustes › Crear fondo* (o *Fondo › Crear fondo nuevo*): eliges uno o dos temas (música, espacio, mar, montaña,
+ciudad, naturaleza, geométrico, amor) y unos colores, y Punto dibuja una figura original de puntos; cada
+«Otra versión» sale distinta. También pasa una foto tuya a puntos (recortada a la pantalla; se puede invertir).
+Todos se animan si el fondo animado está activado.
+
 ## Nombres y etiquetas
 Mantén pulsada una app (o *Ajustes › Buscador › Nombres y etiquetas*) para **renombrarla** o ponerle
 **etiquetas** (p. ej. «banco, dinero, nómina»). Al buscar cuentan el nombre nuevo, el original y las etiquetas.
 
-## Cuadrícula de bombillas
+## Cuadrícula
 
 Toda la pantalla de inicio comparte una cuadrícula madre de 12 dp. Los puntos de cada
 elemento (texto, icono del tiempo, botón de buscar) caen siempre sobre sus líneas, aunque
 tengan otro tamaño. Los tamaños van por mitades (½, ¼, ⅛ del paso): un punto pequeño que
-cae entre dos bombillas queda siempre justo en el centro. Cada LED del fondo funciona como una bombilla que solo puede lucir un
-color: si un elemento de encima pisa una bombilla, el fondo la apaga (también la figura
-animada) y se ve solo el color de la capa de arriba.
+cae entre dos LEDs del fondo queda siempre justo en el centro.
 
 ### Tiempo restante en el Glyph (Nothing)
 Toca la notificación del bloqueo ("Hoy X de Y min · quedan Z") y pasa a ser un *Live Update* de Android 16

@@ -93,10 +93,13 @@ class SettingsActivity : Activity() {
         row("FONDO", "${wall.palette.name} · ${wall.pattern.name}", info = "Colores y dibujo de puntos del fondo.") {
             startActivity(Intent(this, WallpaperActivity::class.java))
         }
+        row("CREAR FONDO", "TEMAS O FOTO >", info = "Elige temas (musica, espacio, mar...) y colores y Punto dibuja un fondo original. Tambien convierte tus fotos en puntos.") {
+            startActivity(Intent(this, WallpaperMakerActivity::class.java))
+        }
         row("FONDO ANIMADO", if (cfg.animate) "SI" else "NO", info = "El dibujo del fondo se mueve despacio. Gasta algo más de batería.") {
             cfg.animate = !cfg.animate; build()
         }
-        row("FONDO TAMBIEN EN EL SISTEMA", if (cfg.syncSystem) "SI" else "NO",
+        row("FONDO EN EL SISTEMA", if (cfg.syncSystem) "SI" else "NO",
             info = "Pone el mismo fondo en la pantalla de bloqueo y detrás de las apps.") {
             cfg.syncSystem = !cfg.syncSystem
             if (cfg.syncSystem) SystemWallpaper.apply(this)
@@ -114,7 +117,7 @@ class SettingsActivity : Activity() {
             } else cfg.weather = false
             build()
         }
-        if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "NOTHING WEATHER (AUTO)" else appName(cfg.weatherApp),
+        if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "NOTHING WEATHER" else appName(cfg.weatherApp),
             info = "App que se abre al tocar el icono del tiempo.") {
             pickApp("Al tocar el tiempo abrir…", noneLabel = "Nothing Weather (automático)") { cfg.weatherApp = it }
         }
@@ -125,22 +128,22 @@ class SettingsActivity : Activity() {
         row("LADO", listOf("IZQUIERDA", "CENTRO", "DERECHA")[cfg.align], info = "Hacia dónde se alinean la hora y las apps.") {
             pick("Lado de las apps", listOf("Izquierda", "Centro", "Derecha"), cfg.align) { cfg.align = it }
         }
-        row("PUNTOS APAGADOS EN LA HORA", if (cfg.ghostDots) "SI" else "NO",
+        row("PUNTOS APAGADOS HORA", if (cfg.ghostDots) "SI" else "NO",
             info = "Deja ver tenues los puntos apagados de los números de la hora, como un panel de LEDs.") {
             cfg.ghostDots = !cfg.ghostDots; build()
         }
 
         section("BUSCADOR")
-        row("ABRIR LA APP SOLA SI SOLO HAY UNA COINCIDENCIA", if (cfg.autoOpen) "SI" else "NO",
+        row("ABRIR SOLA SI SOLO HAY UNA", if (cfg.autoOpen) "SI" else "NO",
             info = "Al buscar, si lo que escribes solo encaja con una app, se abre sola sin pulsar nada.") {
             cfg.autoOpen = !cfg.autoOpen; build()
         }
-        row("TECLADO AL VOLVER A INICIO", if (cfg.autoKeyboard) "SI" else "NO",
+        row("TECLADO AL VOLVER", if (cfg.autoKeyboard) "SI" else "NO",
             info = "Cada vez que vuelves a inicio se abre el teclado para buscar directamente.") {
             cfg.autoKeyboard = !cfg.autoKeyboard; build()
         }
         val renamed = cfg.names.size; val tagged = cfg.tags.size
-        row("NOMBRES Y ETIQUETAS", if (renamed + tagged == 0) "NINGUNA · TOCA" else "$renamed RENOMBRADAS · $tagged CON ETIQUETAS",
+        row("NOMBRES Y ETIQUETAS", if (renamed + tagged == 0) "NINGUNA · TOCA" else "$renamed NOMBRES · $tagged ETIQUETAS",
             info = "Cambia el nombre de una app o ponle palabras para encontrarla (p. ej. «banco» para la app de tu banco). " +
                 "También manteniendo pulsada una app.") {
             pickApp("¿Qué app?", noneLabel = null) { key ->
@@ -187,7 +190,7 @@ class SettingsActivity : Activity() {
             info = "Repositorio del que se descargan las versiones nuevas.") { askRepo() }
 
         section("EMERGENCIA")
-        row("SALIR DEL LAUNCHER", "OTRO LAUNCHER O AJUSTES", accent = true,
+        row("SALIR DEL LAUNCHER", "OTRO LAUNCHER", accent = true,
             info = "Por si algo falla: abre otro launcher o cambia el predeterminado.") { ExitLauncher.show(this, pal.isLight) }
         row("AJUSTES DEL MOVIL", ">", info = "Abre los ajustes de Android.") { start(Intent(android.provider.Settings.ACTION_SETTINGS)) }
 
@@ -219,8 +222,8 @@ class SettingsActivity : Activity() {
     private fun updateRow() {
         val avail = Updater.available(this) > 0
         val st = Updater.status(this).takeIf { it.isNotEmpty() && !it.startsWith("NUEVA") && !it.startsWith("AL DIA") }
-        row(if (avail) "HAY UNA VERSION NUEVA" else "BUSCAR Y APLICAR ACTUALIZACION",
-            if (avail) "INSTALAR ${Updater.availableName(this)} >" else st ?: "TIENES LA ${BuildConfig.VERSION_NAME} · BUSCAR >",
+        row(if (avail) "VERSION NUEVA" else "ACTUALIZAR PUNTO",
+            if (avail) "INSTALAR ${Updater.availableName(this)} >" else st ?: "BUSCAR · TIENES ${BuildConfig.VERSION_NAME}",
             accent = avail,
             info = "Busca en GitHub la última versión y la instala encima. Se conservan todos tus ajustes, " +
                 "apps fijadas, nombres, etiquetas y fondo.") {
@@ -234,14 +237,13 @@ class SettingsActivity : Activity() {
             setPadding(0, px(12f), 0, px(12f))
             setOnClickListener { onClick() }
         }
-        r.addView(dots(2f, pal.dim).apply { text = label })
-        r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; setPadding(0, px(8f), 0, 0) },
+        r.addView(dots(2f, pal.dim).apply { text = label; fitWidth = true }, LinearLayout.LayoutParams(-1, -2))
+        r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; fitWidth = true; setPadding(0, px(8f), 0, 0) },
             LinearLayout.LayoutParams(-1, -2))
         // explicación en letra normal, pequeña y tenue
-        if (info != null) r.addView(android.widget.TextView(this).apply {
-            text = info; textSize = 12f; setTextColor(pal.dim); setPadding(0, px(6f), 0, 0)
-            setLineSpacing(0f, 1.15f)
-        })
+        if (info != null) r.addView(DotParagraph(this).apply {
+            text = info; dot = dp(1.5f); color = pal.dim; setPadding(0, px(8f), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }
 

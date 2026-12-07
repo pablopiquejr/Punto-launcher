@@ -174,11 +174,10 @@ class MainActivity : Activity() {
         LedGrid.pitch = dp(GRID_DP)
         // bombillas: una capa de encima que pisa un LED del fondo se queda con él
         LedGrid.reset()
-        LedGrid.bulbR = dp(GRID_DP) * 0.36f
-        wallDrawable.taken = { LedGrid.taken }
-        val r0 = root
-        LedGrid.onMaskChanged = { r0.postInvalidateOnAnimation() }
-        r0.viewTreeObserver.addOnPreDrawListener { LedGrid.revalidate(); true }
+        // sin "bombillas": el fondo ya no apaga LEDs bajo el texto (bulbR = 0); solo se mantienen las
+        // posiciones en la cuadrícula, que se recolocan si algo se mueve sin redibujarse
+        LedGrid.bulbR = 0f
+        root.viewTreeObserver.addOnPreDrawListener { LedGrid.revalidate(); true }
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             // mismo origen que usa el fondo: el sobrante repartido a ambos lados
             val p = LedGrid.pitch
@@ -232,8 +231,8 @@ class MainActivity : Activity() {
             // el filtro de orden solo aparece al abrir el buscador con este botón
             setOnClickListener { viaButton = true; openKeyboard(); render() }
         }
-        val prompt = dots(4f, pal.accent).apply { text = ">"; align = 0; setPadding(0, 0, px(12f), 0) }
-        query = dots(4f).apply { align = 0 }
+        val prompt = dots(4f, pal.accent).apply { text = ">"; align = 0; radius = 0.5f; setPadding(0, 0, px(12f), 0) }
+        query = dots(4f).apply { align = 0; radius = 0.46f }
         val more = BulbDots(this, 3, pal.accent).apply {
             setPadding(px(24f), px(10f), 0, px(10f))
             contentDescription = "Ajustes"

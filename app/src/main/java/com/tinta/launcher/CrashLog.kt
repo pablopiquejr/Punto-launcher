@@ -20,6 +20,7 @@ import java.io.File
 class PuntoApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Generator.dir = filesDir
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { CrashLog.save(this, e) } catch (_: Throwable) { }

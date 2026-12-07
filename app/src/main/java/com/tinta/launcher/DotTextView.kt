@@ -114,6 +114,9 @@ class DotTextView(ctx: Context) : View(ctx) {
     private val loc = IntArray(2)
     private val claimed = HashSet<Long>()
     private val vis = android.graphics.Rect()
+    /** Radio de cada punto respecto a su paso (0.4 normal; más = puntos más gordos). */
+    var radius = 0.4f
+        set(v) { field = v; invalidate() }
 
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); LedGrid.forget(this) }
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -187,7 +190,7 @@ class DotTextView(ctx: Context) : View(ctx) {
         val reserve = if (cursorOn) 1 else 0
         if (s.length + reserve > maxChars) s = s.take((maxChars - reserve - 2).coerceAtLeast(0)) + ".."
 
-        val r = dot * 0.4f
+        val r = dot * radius
         val chars = s.length + reserve
         var x0 = startX(chars * charW - (dot))
         val claiming = grid && LedGrid.active && getGlobalVisibleRect(vis)
@@ -268,6 +271,61 @@ class BulbDots(ctx: android.content.Context, private val n: Int, color: Int) : a
         if (active) {
             LedGrid.setMask(this, HashSet(claimed))
             LedGrid.drawn(this, loc[0], loc[1], if (shown) vis else null)
+        }
+    }
+}
+
+/** Párrafo en tipografía de puntos que se parte en varias líneas por palabras (p. ej. explicaciones de ajustes). */
+class DotParagraph(ctx: android.content.Context) : android.view.View(ctx) {
+    var text: String = ""
+        set(v) { field = v; requestLayout(); invalidate() }
+    var dot = 1.5f * ctx.resources.displayMetrics.density
+        set(v) { field = v; requestLayout(); invalidate() }
+    var color = 0xFF6E6E6E.toInt()
+        set(v) { field = v; paint.color = v; invalidate() }
+    /** Espacio entre líneas, en puntos. */
+    var lineGap = 3
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF6E6E6E.toInt() }
+    private var lines: List<String> = emptyList()
+    private val charW get() = (DotFont.W + 1) * dot
+
+    private fun wrap(width: Int): List<String> {
+        val maxChars = ((width - paddingLeft - paddingRight + dot) / charW).toInt().coerceAtLeast(1)
+        val out = ArrayList<String>()
+        for (para in DotFont.normalize(text).split('\n')) {
+            var cur = ""
+            for (w0 in para.split(' ').filter { it.isNotEmpty() }) {
+                var w = w0
+                while (w.length > maxChars) { // palabra más larga que la línea: se corta
+                    if (cur.isNotEmpty()) { out += cur; cur = "" }
+                    out += w.take(maxChars); w = w.drop(maxChars)
+                }
+                cur = if (cur.isEmpty()) w else if (cur.length + 1 + w.length <= maxChars) "$cur $w" else { out += cur; w }
+            }
+            if (cur.isNotEmpty()) out += cur
+        }
+        return out
+    }
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec)
+        lines = wrap(w)
+        val h = lines.size * DotFont.H * dot + (lines.size - 1).coerceAtLeast(0) * lineGap * dot + paddingTop + paddingBottom
+        setMeasuredDimension(w, resolveSize(h.toInt(), hSpec))
+    }
+
+    override fun onDraw(c: Canvas) {
+        var top = paddingTop.toFloat()
+        val r = dot * 0.4f
+        for (line in lines) {
+            var x = paddingLeft.toFloat()
+            for (ch in line) {
+                val g = DotFont.glyph(ch)
+                for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) if (g[row * DotFont.W + col])
+                    c.drawCircle(x + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
+                x += charW
+            }
+            top += (DotFont.H + lineGap) * dot
         }
     }
 }

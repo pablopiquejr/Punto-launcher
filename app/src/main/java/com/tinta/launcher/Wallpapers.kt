@@ -193,7 +193,8 @@ object Wallpapers {
 
     fun byId(id: String): Wallpaper {
         val (p, t) = id.split("/").let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
-        return Wallpaper(palettes.firstOrNull { it.id == p } ?: palettes[0], patterns.firstOrNull { it.id == t } ?: patterns[1])
+        val pat = patterns.firstOrNull { it.id == t } ?: Generator.pattern(t) ?: patterns[1]
+        return Wallpaper(palettes.firstOrNull { it.id == p } ?: palettes[0], pat)
     }
 }
 

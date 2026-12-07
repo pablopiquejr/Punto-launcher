@@ -46,6 +46,12 @@ class WallpaperActivity : Activity() {
             setOnClickListener { finish() }
         })
         box.addView(DotTextView(this).apply {
+            dot = dp(3f); color = pal.accent
+            text = "CREAR FONDO NUEVO >"
+            setPadding(px(8f), px(14f), 0, px(14f))
+            setOnClickListener { startActivity(android.content.Intent(this@WallpaperActivity, WallpaperMakerActivity::class.java)); finish() }
+        })
+        box.addView(DotTextView(this).apply {
             dot = dp(1.8f); color = pal.dim
             text = "${Wallpapers.all.size} FONDOS · ${Wallpapers.palettes.size} TONOS"
             setPadding(px(8f), 0, 0, px(8f))

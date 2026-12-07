@@ -92,6 +92,24 @@ class ScreenshotTest {
         org.junit.Assert.assertNotNull(AppIndex.score(ctx, a, "mi ban"))   // por nombre nuevo
         shot(MainActivity::class.java, "28_etiqueta") { findEdit(it.window.decorView)!!.setText("dinero") }
     }
+    @Test fun a4_creados() {
+        // muestrario de fondos creados: cada tema con dos semillas, más una mezcla
+        val ids = Generator.themes.flatMap { th -> listOf(1, 2).map { Generator.id(listOf(th.id), it * 101) } } +
+            Generator.id(listOf("musica", "espacio"), 7) + Generator.id(listOf("mar", "amor"), 8)
+        val tw = 300; val th = 650; val gap = 10; val perRow = 6
+        val rowsN = (ids.size + perRow - 1) / perRow
+        val out = Bitmap.createBitmap(perRow * (tw + gap) + gap, rowsN * (th + gap) + gap, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out); c.drawColor(0xFF444444.toInt())
+        ids.forEachIndexed { i, id ->
+            val d = WallpaperDrawable(Wallpapers.byId("negrorojo/$id"), tw / 30f, cache = false)
+            d.time = 3f
+            val x = gap + (i % perRow) * (tw + gap); val y = gap + (i / perRow) * (th + gap)
+            d.setBounds(x, y, x + tw, y + th); d.draw(c)
+        }
+        File(dir, "29_fondos_creados.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        prefs("negrorojo/" + Generator.id(listOf("musica"), 3))
+        shot(WallpaperMakerActivity::class.java, "30_crear_fondo")
+    }
     @Test fun b_busqueda() {
         prefs("negro/rejilla")
         shot(MainActivity::class.java, "02_busqueda") { findEdit(it.window.decorView)!!.setText("ma") }
