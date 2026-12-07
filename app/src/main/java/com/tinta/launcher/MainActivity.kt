@@ -542,6 +542,9 @@ class MainActivity : Activity() {
                 else { cfg.pinned = visible + app.key; builtRev = cfg.rev; reset(); render() }
             }
         }
+        val refresh = { apps = Apps.load(this); builtRev = cfg.rev; render() }
+        opts += "Renombrar" to { AppEdit.rename(this, pal.isLight, app, refresh) }
+        opts += "Etiquetas para buscar" to { AppEdit.tags(this, pal.isLight, app, refresh) }
         opts += "Usar al deslizar ←" to { cfg.swipeLeft = app.key; builtRev = cfg.rev; toast("Deslizar ← abre ${app.label}") }
         opts += "Usar al deslizar →" to { cfg.swipeRight = app.key; builtRev = cfg.rev; toast("Deslizar → abre ${app.label}") }
         opts += "Información de la app" to {

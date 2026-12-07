@@ -15,6 +15,7 @@ class SettingsActivity : Activity() {
     private val cfg by lazy { Config(this) }
     private lateinit var pal: Palette
     private lateinit var box: LinearLayout
+    private var scroll: ScrollView? = null
     private var apps: List<App> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,13 +41,24 @@ class SettingsActivity : Activity() {
         apps = Apps.load(this)
         SystemBars.apply(window, pal.isLight, pal.bg)
 
+        // al cambiar un ajuste se repinta la lista pero sin moverse del sitio
+        scroll?.let { sv ->
+            sv.setBackgroundColor(pal.bg)
+            val y = sv.scrollY
+            box.removeAllViews()
+            fill()
+            sv.post { sv.scrollTo(0, y) }
+            return
+        }
         val scroll = ScrollView(this).apply { setBackgroundColor(pal.bg); isVerticalScrollBarEnabled = false }
+        this.scroll = scroll
         box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(28f), px(36f), px(28f), px(36f))
         }
         scroll.addView(box)
         setContentView(scroll)
+        fill()
         scroll.setOnApplyWindowInsetsListener { _, insets ->
             val top: Int; val bottom: Int
             if (Build.VERSION.SDK_INT >= 30) {
@@ -57,6 +69,9 @@ class SettingsActivity : Activity() {
             box.setPadding(px(28f), px(36f) + top, px(28f), px(36f) + bottom)
             insets
         }
+    }
+
+    private fun fill() {
 
         box.addView(dots(5f, pal.fg).apply {
             text = "< AJUSTES"; accentChars = setOf(0)
@@ -64,24 +79,32 @@ class SettingsActivity : Activity() {
         })
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(28f)))
 
+        // si GitHub tiene una versión nueva, se ve nada más entrar
+        if (Updater.available(this) > 0) updateRow()
+
         val isDefault = HomeRole.isDefault(this)
-        row("LAUNCHER PREDETERMINADO", if (isDefault) "SI" else "NO · ACTIVAR", accent = !isDefault) {
+        row("LAUNCHER PREDETERMINADO", if (isDefault) "SI" else "NO · ACTIVAR", accent = !isDefault,
+            info = "Hace que el botón de inicio del móvil abra Punto.") {
             @Suppress("DEPRECATION")
             try { startActivityForResult(HomeRole.requestIntent(this), 1) } catch (_: Exception) { start(HomeRole.settingsIntent()) }
         }
         section("PANTALLA")
         val wall = Wallpapers.byId(cfg.wallpaper)
-        row("FONDO", "${wall.palette.name} · ${wall.pattern.name}") {
+        row("FONDO", "${wall.palette.name} · ${wall.pattern.name}", info = "Colores y dibujo de puntos del fondo.") {
             startActivity(Intent(this, WallpaperActivity::class.java))
         }
-        row("FONDO ANIMADO", if (cfg.animate) "SI" else "NO") { cfg.animate = !cfg.animate; build() }
-        row("FONDO TAMBIEN EN EL SISTEMA", if (cfg.syncSystem) "SI" else "NO") {
+        row("FONDO ANIMADO", if (cfg.animate) "SI" else "NO", info = "El dibujo del fondo se mueve despacio. Gasta algo más de batería.") {
+            cfg.animate = !cfg.animate; build()
+        }
+        row("FONDO TAMBIEN EN EL SISTEMA", if (cfg.syncSystem) "SI" else "NO",
+            info = "Pone el mismo fondo en la pantalla de bloqueo y detrás de las apps.") {
             cfg.syncSystem = !cfg.syncSystem
             if (cfg.syncSystem) SystemWallpaper.apply(this)
             build()
         }
         row("TIEMPO EN EL FONDO", if (!cfg.weather) "NO" else if (WeatherRepo.hasPermission(this)) "SI" else "SI · FALTA UBICACION",
-            accent = cfg.weather && !WeatherRepo.hasPermission(this)) {
+            accent = cfg.weather && !WeatherRepo.hasPermission(this),
+            info = "Muestra el tiempo de tu zona con un icono animado de puntos. Necesita la ubicación aproximada.") {
             if (!cfg.weather) {
                 cfg.weather = true; cfg.wxTime = 0L
                 if (!WeatherRepo.hasPermission(this))
@@ -91,59 +114,86 @@ class SettingsActivity : Activity() {
             } else cfg.weather = false
             build()
         }
-        if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "NOTHING WEATHER (AUTO)" else appName(cfg.weatherApp)) {
+        if (cfg.weather) row("AL TOCAR EL TIEMPO", if (cfg.weatherApp.isEmpty()) "NOTHING WEATHER (AUTO)" else appName(cfg.weatherApp),
+            info = "App que se abre al tocar el icono del tiempo.") {
             pickApp("Al tocar el tiempo abrir…", noneLabel = "Nothing Weather (automático)") { cfg.weatherApp = it }
         }
-        row("APPS EN INICIO", "${cfg.homeCount}") {
+        row("APPS EN INICIO", "${cfg.homeCount}", info = "Cuántas apps fijadas caben en la pantalla de inicio.") {
             val nums = (1..12).map { "$it" }
             pick("Apps en inicio", nums, cfg.homeCount - 1) { cfg.homeCount = it + 1 }
         }
-        row("LADO", listOf("IZQUIERDA", "CENTRO", "DERECHA")[cfg.align]) {
+        row("LADO", listOf("IZQUIERDA", "CENTRO", "DERECHA")[cfg.align], info = "Hacia dónde se alinean la hora y las apps.") {
             pick("Lado de las apps", listOf("Izquierda", "Centro", "Derecha"), cfg.align) { cfg.align = it }
         }
-        row("PUNTOS APAGADOS EN LA HORA", if (cfg.ghostDots) "SI" else "NO") { cfg.ghostDots = !cfg.ghostDots; build() }
-        row("ABRIR SI SOLO HAY UNA", if (cfg.autoOpen) "SI" else "NO") { cfg.autoOpen = !cfg.autoOpen; build() }
-        row("TECLADO AL VOLVER A INICIO", if (cfg.autoKeyboard) "SI" else "NO") { cfg.autoKeyboard = !cfg.autoKeyboard; build() }
+        row("PUNTOS APAGADOS EN LA HORA", if (cfg.ghostDots) "SI" else "NO",
+            info = "Deja ver tenues los puntos apagados de los números de la hora, como un panel de LEDs.") {
+            cfg.ghostDots = !cfg.ghostDots; build()
+        }
+
+        section("BUSCADOR")
+        row("ABRIR LA APP SOLA SI SOLO HAY UNA COINCIDENCIA", if (cfg.autoOpen) "SI" else "NO",
+            info = "Al buscar, si lo que escribes solo encaja con una app, se abre sola sin pulsar nada.") {
+            cfg.autoOpen = !cfg.autoOpen; build()
+        }
+        row("TECLADO AL VOLVER A INICIO", if (cfg.autoKeyboard) "SI" else "NO",
+            info = "Cada vez que vuelves a inicio se abre el teclado para buscar directamente.") {
+            cfg.autoKeyboard = !cfg.autoKeyboard; build()
+        }
+        val renamed = cfg.names.size; val tagged = cfg.tags.size
+        row("NOMBRES Y ETIQUETAS", if (renamed + tagged == 0) "NINGUNA · TOCA" else "$renamed RENOMBRADAS · $tagged CON ETIQUETAS",
+            info = "Cambia el nombre de una app o ponle palabras para encontrarla (p. ej. «banco» para la app de tu banco). " +
+                "También manteniendo pulsada una app.") {
+            pickApp("¿Qué app?", noneLabel = null) { key ->
+                apps.firstOrNull { it.key == key }?.let { AppEdit.menu(this, pal.isLight, it) { build() } }
+            }
+        }
 
         section("TECLADO")
         val kbState = Keyboard.state(this)
         row("TECLADO EN TODO EL MOVIL", when (kbState) { 2 -> "SI"; 1 -> "PASO 2 · ELEGIRLO"; else -> "NO · ACTIVAR" },
-            accent = kbState < 2) { Keyboard.makeDefault(this) }
+            accent = kbState < 2, info = "Usa el teclado de puntos de Punto también en el resto de apps.") { Keyboard.makeDefault(this) }
 
         section("BIENESTAR")
         val blk = Blocker(this)
         row("BLOQUEO DE APPS", if (!blk.enabled) "NO" else if (!Blocker.ready(this)) "SI · FALTAN PERMISOS" else "HOY ${blk.usedMin} DE ${blk.limitMin} MIN",
-            accent = blk.enabled && (blk.limitReached || !Blocker.ready(this))) {
+            accent = blk.enabled && (blk.limitReached || !Blocker.ready(this)),
+            info = "Límite diario y pausas con problemas de ajedrez o mates para las apps que elijas.") {
             startActivity(Intent(this, BlockerSettingsActivity::class.java))
         }
 
         section("GESTOS")
-        row("DESLIZAR <", appName(cfg.swipeLeft)) { pickApp("Deslizar a la izquierda abre…") { cfg.swipeLeft = it } }
-        row("DESLIZAR >", appName(cfg.swipeRight)) { pickApp("Deslizar a la derecha abre…") { cfg.swipeRight = it } }
-        row("TOCAR LA HORA", if (cfg.clockApp.isEmpty()) "RELOJ (AUTO)" else appName(cfg.clockApp)) {
+        row("DESLIZAR <", appName(cfg.swipeLeft), info = "App que se abre al deslizar el dedo hacia la izquierda en inicio.") {
+            pickApp("Deslizar a la izquierda abre…") { cfg.swipeLeft = it }
+        }
+        row("DESLIZAR >", appName(cfg.swipeRight), info = "App que se abre al deslizar el dedo hacia la derecha en inicio.") {
+            pickApp("Deslizar a la derecha abre…") { cfg.swipeRight = it }
+        }
+        row("TOCAR LA HORA", if (cfg.clockApp.isEmpty()) "RELOJ (AUTO)" else appName(cfg.clockApp),
+            info = "App que se abre al tocar la hora.") {
             pickApp("Al tocar la hora abrir…", noneLabel = "Reloj del sistema (automático)") { cfg.clockApp = it }
         }
 
         section("ACTUALIZACIONES")
-        val repo = Updater.repo(this)
-        row("DESDE GITHUB", if (repo.isEmpty()) "SIN CONFIGURAR · TOCA" else repo, accent = repo.isEmpty()) { askRepo() }
-        row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · SIN PREGUNTAR" else "NO") {
+        if (Updater.available(this) == 0L) updateRow()
+        row("ACTUALIZAR SOLO", if (Updater.auto(this)) "SI · SIN PREGUNTAR" else "NO",
+            info = "Si hay versión nueva se instala sola al volver a inicio. Si no, te avisa y tú decides.") {
             Updater.setAuto(this, !Updater.auto(this)); build()
         }
+        val repo = Updater.repo(this)
         if (repo.isNotEmpty() && !Updater.canInstall(this))
-            row("PERMISO PARA INSTALAR", "NO · ACTIVAR", accent = true) { Updater.openInstallPermission(this) }
-        row("BUSCAR ACTUALIZACION", if (Updater.available(this) > 0) "NUEVA VERSION ${Updater.availableName(this)} · TOCA"
-            else Updater.status(this).takeIf { it.isNotEmpty() && !it.startsWith("NUEVA") } ?: "VERSION ${BuildConfig.VERSION_NAME} · TOCA") {
-            Updater.check(this, manual = true) { if (!isFinishing) build() }
-        }
+            row("PERMISO PARA INSTALAR", "NO · ACTIVAR", accent = true,
+                info = "Android tiene que dejar a Punto instalar sus propias actualizaciones.") { Updater.openInstallPermission(this) }
+        row("DESDE GITHUB", if (repo.isEmpty()) "SIN CONFIGURAR · TOCA" else repo, accent = repo.isEmpty(),
+            info = "Repositorio del que se descargan las versiones nuevas.") { askRepo() }
 
         section("EMERGENCIA")
-        row("SALIR DEL LAUNCHER", "OTRO LAUNCHER O AJUSTES", accent = true) { ExitLauncher.show(this, pal.isLight) }
-        row("AJUSTES DEL MOVIL", ">") { start(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+        row("SALIR DEL LAUNCHER", "OTRO LAUNCHER O AJUSTES", accent = true,
+            info = "Por si algo falla: abre otro launcher o cambia el predeterminado.") { ExitLauncher.show(this, pal.isLight) }
+        row("AJUSTES DEL MOVIL", ">", info = "Abre los ajustes de Android.") { start(Intent(android.provider.Settings.ACTION_SETTINGS)) }
 
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(32f)))
         box.addView(dots(1.8f, pal.dim).apply { text = "PUNTO ${versionName()}" })
-        box.addView(dots(1.8f, pal.dim).apply { text = "MANTEN PULSADA UNA APP PARA FIJARLA"; setPadding(0, px(8f), 0, 0) })
+        box.addView(dots(1.8f, pal.dim).apply { text = "MANTEN PULSADA UNA APP: FIJAR, RENOMBRAR, ETIQUETAS"; setPadding(0, px(8f), 0, 0) })
         box.addView(dots(1.8f, pal.dim).apply { text = "ESCRIBE SALIR PARA ESTE MENU"; setPadding(0, px(8f), 0, 0) })
     }
 
@@ -153,7 +203,7 @@ class SettingsActivity : Activity() {
         }
         val box = android.widget.FrameLayout(this).apply { setPadding(px(22f), px(8f), px(22f), 0); addView(input) }
         Dialogs.builder(this, pal.isLight).setTitle("Repositorio de GitHub")
-            .setMessage("Punto se actualizará con el APK de la última «release» de este repositorio (tiene que ser público).")
+            .setMessage("Punto se actualizará con descargar/punto.apk de este repositorio (tiene que ser público).")
             .setView(box)
             .setPositiveButton("Guardar") { _, _ -> Updater.setRepo(this, input.text.toString()); build() }
             .setNegativeButton("Cancelar", null).show()
@@ -165,7 +215,20 @@ class SettingsActivity : Activity() {
         box.addView(dots(2f, pal.accent).apply { text = t; setPadding(0, px(26f), 0, px(6f)) })
     }
 
-    private fun row(label: String, value: String, accent: Boolean = false, onClick: () -> Unit) {
+    /** Buscar e instalar la versión nueva de GitHub; los ajustes, apps fijadas y fondo se conservan. */
+    private fun updateRow() {
+        val avail = Updater.available(this) > 0
+        val st = Updater.status(this).takeIf { it.isNotEmpty() && !it.startsWith("NUEVA") && !it.startsWith("AL DIA") }
+        row(if (avail) "HAY UNA VERSION NUEVA" else "BUSCAR Y APLICAR ACTUALIZACION",
+            if (avail) "INSTALAR ${Updater.availableName(this)} >" else st ?: "TIENES LA ${BuildConfig.VERSION_NAME} · BUSCAR >",
+            accent = avail,
+            info = "Busca en GitHub la última versión y la instala encima. Se conservan todos tus ajustes, " +
+                "apps fijadas, nombres, etiquetas y fondo.") {
+            Updater.check(this, manual = true) { if (!isFinishing) build() }
+        }
+    }
+
+    private fun row(label: String, value: String, accent: Boolean = false, info: String? = null, onClick: () -> Unit) {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, px(12f), 0, px(12f))
@@ -174,6 +237,11 @@ class SettingsActivity : Activity() {
         r.addView(dots(2f, pal.dim).apply { text = label })
         r.addView(dots(3.2f, if (accent) pal.accent else pal.fg).apply { text = value; setPadding(0, px(8f), 0, 0) },
             LinearLayout.LayoutParams(-1, -2))
+        // explicación en letra normal, pequeña y tenue
+        if (info != null) r.addView(android.widget.TextView(this).apply {
+            text = info; textSize = 12f; setTextColor(pal.dim); setPadding(0, px(6f), 0, 0)
+            setLineSpacing(0f, 1.15f)
+        })
         box.addView(r, LinearLayout.LayoutParams(-1, -2))
     }
 
@@ -186,10 +254,11 @@ class SettingsActivity : Activity() {
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun pickApp(title: String, noneLabel: String = "Nada", onPick: (String) -> Unit) {
-        val names = listOf(noneLabel) + apps.map { it.label }
+    private fun pickApp(title: String, noneLabel: String? = "Nada", onPick: (String) -> Unit) {
+        val off = if (noneLabel == null) 0 else 1
+        val names = listOfNotNull(noneLabel) + apps.map { if (it.label != it.orig) "${it.label} (${it.orig})" else it.label }
         Dialogs.builder(this, pal.isLight).setTitle(title)
-            .setItems(names.toTypedArray()) { _, w -> onPick(if (w == 0) "" else apps[w - 1].key); build() }
+            .setItems(names.toTypedArray()) { _, w -> onPick(if (w < off) "" else apps[w - off].key); build() }
             .setNegativeButton("Cancelar", null).show()
     }
 

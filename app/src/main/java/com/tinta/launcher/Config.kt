@@ -11,7 +11,8 @@ import android.os.Process
 import java.text.Collator
 import java.util.Locale
 
-data class App(val label: String, val component: ComponentName) {
+/** [label]: el nombre que se ve (el tuyo si la renombraste); [orig]: el del sistema; [tags]: tus etiquetas. */
+data class App(val label: String, val component: ComponentName, val orig: String = label, val tags: List<String> = emptyList()) {
     val key: String get() = component.flattenToString()
 }
 
@@ -93,6 +94,21 @@ class Config(ctx: Context) {
         get() = p.getInt("sort", 0)
         set(v) = p.edit().putInt("sort", v).apply()
 
+    /** Nombres propios de apps (clave de app → nombre). */
+    var names: Map<String, String>
+        get() = readMap("names")
+        set(v) = edit { putString("names", writeMap(v)) }
+    /** Etiquetas para buscar (clave de app → "banco, dinero"). */
+    var tags: Map<String, String>
+        get() = readMap("tags")
+        set(v) = edit { putString("tags", writeMap(v)) }
+
+    private fun readMap(k: String): Map<String, String> = try {
+        val o = org.json.JSONObject(p.getString(k, "{}")!!)
+        o.keys().asSequence().associateWith { o.getString(it) }
+    } catch (_: Exception) { emptyMap() }
+    private fun writeMap(m: Map<String, String>) = org.json.JSONObject(m.filterValues { it.isNotBlank() }).toString()
+
     var pinned: List<String>
         get() = p.getString("favs", "")!!.split("\n").filter { it.isNotBlank() }
         set(v) = edit { putString("favs", v.joinToString("\n")) }
@@ -114,7 +130,13 @@ object Apps {
             .getActivityList(null, Process.myUserHandle())
             .filter { it.componentName.packageName != ctx.packageName }
             .map { App(it.label.toString(), it.componentName) }
-        return src.sortedWith { a, b -> collator.compare(a.label, b.label) }
+        val cfg = Config(ctx)
+        val names = cfg.names; val tags = cfg.tags
+        val all = if (names.isEmpty() && tags.isEmpty()) src else src.map { a ->
+            val t = tags[a.key]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+            a.copy(label = names[a.key]?.takeIf { it.isNotBlank() } ?: a.label, orig = a.label, tags = t)
+        }
+        return all.sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
 
     fun launch(ctx: Context, key: String): Boolean {

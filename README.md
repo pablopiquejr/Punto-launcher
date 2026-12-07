@@ -91,6 +91,10 @@ Punto podrá activarlo y ponerlo de teclado del sistema él solo, sin pasos.
   Usa un servicio con una notificación mínima («Hoy X de 60 min»).
 - Límites honestos: quien desinstale Punto o le quite los permisos en Ajustes del sistema se salta el bloqueo.
 
+## Nombres y etiquetas
+Mantén pulsada una app (o *Ajustes › Buscador › Nombres y etiquetas*) para **renombrarla** o ponerle
+**etiquetas** (p. ej. «banco, dinero, nómina»). Al buscar cuentan el nombre nuevo, el original y las etiquetas.
+
 ## Cuadrícula de bombillas
 
 Toda la pantalla de inicio comparte una cuadrícula madre de 12 dp. Los puntos de cada

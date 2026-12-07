@@ -228,6 +228,21 @@ object AppIndex {
     fun score(ctx: Context, app: App, query: String): Int? {
         val q = fold(query.trim())
         if (q.isEmpty()) return null
+        // tus etiquetas y el nombre original (si la renombraste) cuentan como si fueran el nombre
+        val own = scoreName(ctx, app, q)
+        val extra = (app.tags + (if (app.orig != app.label) listOf(app.orig) else emptyList())).mapNotNull { t ->
+            val l = fold(t); val ws = words(l)
+            when {
+                l.startsWith(q) || ws.any { it.startsWith(q) } -> 1
+                q.length >= 2 && l.contains(q) -> 2
+                q.length >= 4 && words(q).all { qw -> ws.any { near(qw, it) } } -> 4
+                else -> null
+            }
+        }.minOrNull()
+        return listOfNotNull(own, extra).minOrNull()
+    }
+
+    private fun scoreName(ctx: Context, app: App, q: String): Int? {
         val l = fold(app.label)
         val ws = words(l)
         when {

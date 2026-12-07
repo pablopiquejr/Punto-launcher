@@ -78,6 +78,20 @@ class ScreenshotTest {
         shot(MainActivity::class.java, "27_aviso_actualizacion")
         org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("tinta_update", 0).edit().clear().commit()
     }
+    @Test fun a3_nombres_y_etiquetas() {
+        prefs("negro/rejilla")
+        val ctx = RuntimeEnvironment.getApplication()
+        val bbva = fake.first { it.label == "BBVA" }.key
+        Config(ctx).names = mapOf(bbva to "Mi banco")
+        Config(ctx).tags = mapOf(bbva to "dinero, nómina")
+        val apps = Apps.load(ctx)
+        val a = apps.first { it.key == bbva }
+        org.junit.Assert.assertEquals("Mi banco", a.label)
+        org.junit.Assert.assertNotNull(AppIndex.score(ctx, a, "nomina"))   // por etiqueta (sin tilde)
+        org.junit.Assert.assertNotNull(AppIndex.score(ctx, a, "bbva"))     // por nombre original
+        org.junit.Assert.assertNotNull(AppIndex.score(ctx, a, "mi ban"))   // por nombre nuevo
+        shot(MainActivity::class.java, "28_etiqueta") { findEdit(it.window.decorView)!!.setText("dinero") }
+    }
     @Test fun b_busqueda() {
         prefs("negro/rejilla")
         shot(MainActivity::class.java, "02_busqueda") { findEdit(it.window.decorView)!!.setText("ma") }
