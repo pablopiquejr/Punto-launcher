@@ -1,7 +1,11 @@
-57
-7.52
+58
+7.53
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.53
+- Animales nuevos en el creador de fondos: dibujos de puntos grandes y sencillos, un punto de la rejilla por cada píxel (llama, gato, perro, ciervo, búho, ballena, conejo, tortuga, pájaros y peces), con colas, alas y patas que se mueven.
+- Videojuegos más grandes y con menos detalle, también punto a punto: piezas que caen, rompeladrillos, laberinto, serpiente, ping-pong y bichos que bajan.
 
 7.52
 - El bloqueo nunca toca Android Auto, Google Maps, Waze ni otros navegadores y apps de coche (aunque no tengan icono), ni ninguna app que Android marque como de mapas.

@@ -38,8 +38,9 @@ object Generator {
     )
 
     /** Animales sueltos de versiones anteriores: ya no se ofrecen (están en ANIMALES), pero los fondos guardados siguen. */
-    val animals = listOf(Theme("gato", "GATO"), Theme("perro", "PERRO"), Theme("ciervo", "CIERVO"), Theme("pajaros", "PAJAROS"),
-        Theme("peces", "PECES"), Theme("buho", "BUHO"), Theme("ballena", "BALLENA"))
+    val animals = listOf(Theme("llama", "LLAMA"), Theme("gato", "GATO"), Theme("perro", "PERRO"), Theme("ciervo", "CIERVO"),
+        Theme("pajaros", "PAJAROS"), Theme("peces", "PECES"), Theme("buho", "BUHO"), Theme("ballena", "BALLENA"),
+        Theme("conejo", "CONEJO"), Theme("tortuga", "TORTUGA"))
 
     /** Temas de paisaje: ocupan la parte de abajo (horizonte); el resto son figuras que flotan encima. */
     private val ground = setOf("mar", "montana", "ciudad", "naturaleza")
@@ -78,8 +79,9 @@ object Generator {
         val seed = body.substringAfterLast('-').toIntOrNull() ?: return null
         val ts = body.substringBeforeLast('-').split('+').filter { it.isNotEmpty() }
         if (ts.isEmpty()) return null
-        val layers = ts.mapIndexed { i, t -> layer(t, Random(seed * 31 + i * 7919), second = i > 0) }
-        if (layers.size == 1) return Pattern(id, nameOf(id)) { u, v, a, c, r, t -> layers[0](u, v, a, c, r, t).coerceIn(0f, 1f) }
+        val cells = Cells()
+        val layers = ts.mapIndexed { i, t -> layer(t, Random(seed * 31 + i * 7919), second = i > 0, cells) }
+        if (layers.size == 1) return Pattern(id, nameOf(id)) { u, v, a, c, r, t -> cells.see(u, c, r); layers[0](u, v, a, c, r, t).coerceIn(0f, 1f) }
         // dos temas: cada uno en su sitio para que no se monten.
         //  - paisaje + figura: el paisaje abajo y la figura en la franja de arriba, sobre el horizonte
         //  - dos paisajes: el segundo detrás, más alto y más tenue (como montañas al fondo)
@@ -94,6 +96,7 @@ object Generator {
             else -> { front = band(layers[0], 0.32f, 1f); back = band(layers[1], -0.02f, 0.56f) }
         }
         return Pattern(id, nameOf(id)) { u, v, a, c, r, t ->
+            cells.see(u, c, r)
             val m = front(u, v, a, c, r, t)
             (if (m > 0f) m else back(u, v, a, c, r, t)).coerceIn(0f, 1f)
         }
@@ -121,7 +124,17 @@ object Generator {
     }
 
     /** [second]: es el segundo tema; se coloca en otra zona y algo más tenue para que no tape al primero. */
-    private fun layer(theme: String, rnd: Random, second: Boolean): F {
+    /** Paso entre puntos de la rejilla (en unidades de ancho), medido en cada fotograma con los dos primeros puntos. */
+    private class Cells {
+        @Volatile var q = 1f / 33f
+        private var u0 = 0f
+        fun see(u: Float, c: Int, r: Int) {
+            if (r != 0) return
+            if (c == 0) u0 = u else if (c == 1 && u > u0) q = u - u0
+        }
+    }
+
+    private fun layer(theme: String, rnd: Random, second: Boolean, cells: Cells): F {
         val k = if (second) 0.8f else 1f
         val f: F = when (theme) {
             "musica" -> music(rnd)
@@ -133,16 +146,10 @@ object Generator {
             "geometrico" -> geometric(rnd)
             "amor" -> love(rnd)
             "informatica" -> computing(rnd)
-            "videojuegos" -> games(rnd)
+            "videojuegos" -> games(rnd, cells)
             // uno al azar cada vez que se genera (la semilla decide cuál)
-            "animales" -> layer(animals[rnd.nextInt(animals.size)].id, rnd, false)
-            "gato" -> cat(rnd)
-            "perro" -> dog(rnd)
-            "ciervo" -> deer(rnd)
-            "pajaros" -> birds(rnd)
-            "peces" -> fishes(rnd)
-            "buho" -> owl(rnd)
-            "ballena" -> whale(rnd)
+            "animales" -> creatureOf(animals[rnd.nextInt(animals.size)].id, rnd, cells)
+            in SPRITES.keys -> creatureOf(theme, rnd, cells)
             else -> { _, _, _, _, _, _ -> 0f }
         }
         return { u, v, a, c, r, t -> f(u, v, a, c, r, t) * k }
@@ -481,110 +488,33 @@ object Generator {
         }
     }
 
-    private fun games(rnd: Random): F {
-        val seed = rnd.nextInt()
-        // sobre todo estética arcade: bloques que caen, rompeladrillos y laberinto; a veces bichos, mando o serpiente
-        val kind = intArrayOf(3, 4, 5, 3, 4, 5, 3, 4, 5, 0, 1, 2).let { it[rnd.nextInt(it.size)] }
-        when (kind) { 3 -> return fallingBlocks(rnd); 4 -> return brickBreaker(rnd); 5 -> return maze(rnd) }
-        return when (kind) {
-            0 -> { // bichos de píxeles inventados (simétricos, cada uno distinto) que avanzan a saltos
-                val n = rnd.nextInt(2, 4)
-                val spr = Array(n) { Array(2) { IntArray(7) } } // 2 fotogramas, 7 filas de 7 bits
-                for (k in 0 until n) {
-                    val half = IntArray(7) { row -> rnd.nextInt(16) or if (row in 2..4) 0b1000 else 0 }
-                    for (fr in 0 until 2) for (row in 0 until 7) {
-                        var hb = half[row]
-                        if (row == 6) hb = if (fr == 0) 0b0101 else 0b1010 // patitas que alternan
-                        // espejo: 4 bits izquierda (con el central) + 3 reflejados
-                        var bits = 0
-                        for (b in 0 until 4) if (hb and (1 shl b) != 0) { bits = bits or (1 shl (3 + b)) or (1 shl (3 - b)) }
-                        spr[k][fr][row] = bits
-                    }
-                }
-                val s = rnd.f(0.034f, 0.04f); val cyK = rnd.f(0.6f, 0.7f)
-                val gapX = 7 * s * 1.35f
-                ; { u, v, a, _, _, t ->
-                    val step = (t * 1.5f).toInt()
-                    val fr = step % 2
-                    val off = ((step % 10) - 5).let { if (it < 0) -it else it } * s - 2.5f * s
-                    val totalW = n * gapX - (gapX - 7 * s)
-                    var m = 0f
-                    for (k in 0 until n) {
-                        val x0 = 0.5f - totalW / 2 + k * gapX + off
-                        val y0 = a * cyK + (if ((k + step) % 2 == 0) 0f else s)
-                        val px = floor((u - x0) / s).toInt(); val py = floor((v * a - y0) / s).toInt()
-                        if (px in 0..6 && py in 0..6 && spr[k][fr][py] and (1 shl px) != 0) m = 0.95f
-                    }
-                    // suelo de píxeles y "disparo" que sube
-                    val Y = v * a
-                    if (abs(Y - a * (cyK + 0.2f)) < s / 2) m = maxOf(m, 0.35f)
-                    val shotY = a * (cyK + 0.2f) - ((t * 0.25f) % 0.2f) * a
-                    if (abs(u - 0.5f) < s / 2 && abs(Y - shotY) < s) m = maxOf(m, 1f)
-                    m
-                }
-            }
-            1 -> { // mando: contorno, cruceta y botones que se encienden por turnos
-                val cx = rnd.f(0.42f, 0.58f); val cyK = rnd.f(0.64f, 0.72f); val w = rnd.f(0.62f, 0.74f); val h = w * 0.42f
-                ; { u, v, a, _, _, t ->
-                    val x = u - cx; val y = v * a - a * cyK
-                    // cuerpo: rectángulo redondeado + dos asas abajo
-                    val rr = h * 0.48f
-                    val qx = abs(x) - (w / 2 - rr); val qy = abs(y) - (h / 2 - rr)
-                    val body = hypot(maxOf(qx, 0f), maxOf(qy, 0f)) + minOf(maxOf(qx, qy), 0f) - rr
-                    val grip = hypot(abs(x) - w * 0.3f, y - h * 0.38f) - h * 0.36f
-                    val sdf = minOf(body, grip)
-                    val dpx = x + w * 0.27f; val dpy = y + h * 0.02f
-                    val bx = x - w * 0.27f; val by = y + h * 0.02f
-                    val lit = (t * 2f).toInt() % 4
-                    val bo = h * 0.2f
-                    val btn = listOf(0f to -bo, bo to 0f, 0f to bo, -bo to 0f).indexOfFirst { (ox, oy) -> hypot(bx - ox, by - oy) < h * 0.09f }
-                    when {
-                        abs(sdf) < 0.018f -> 0.85f
-                        sdf > 0f -> 0f
-                        (abs(dpx) < h * 0.07f && abs(dpy) < h * 0.22f) || (abs(dpy) < h * 0.07f && abs(dpx) < h * 0.22f) -> 0.95f
-                        btn >= 0 -> if (btn == lit) 1f else 0.45f
-                        abs(y + h * 0.3f) < 0.01f && abs(x) < w * 0.08f -> 0.6f
-                        else -> 0.08f
-                    }
-                }
-            }
-            else -> { // serpiente que recorre un tablero con un premio que parpadea
-                val cols = 14; val rows = rnd.nextInt(9, 13)
-                val cyK = rnd.f(0.62f, 0.72f)
-                val wx = rnd.f(0.6f, 1.1f); val wy = rnd.f(0.7f, 1.3f); val ph = rnd.f(0f, 6f)
-                val len = rnd.nextInt(8, 14)
-                val fx = rnd.nextInt(1, cols - 1); val fy = rnd.nextInt(1, rows - 1)
-                fun cellAt(tau: Float) = Pair(
-                    ((cols - 1) / 2f + (cols - 2) / 2f * sin(tau * wx)).toInt(),
-                    ((rows - 1) / 2f + (rows - 2) / 2f * sin(tau * wy + ph)).toInt())
-                val snake: F = { u, v, a, _, _, t ->
-                    val g = 0.8f / cols
-                    val x0 = 0.1f; val y0 = a * cyK - rows * g / 2
-                    val X = u - x0; val Y = v * a - y0
-                    val W = cols * g; val H = rows * g
-                    if (X < -0.026f || X > W + 0.026f || Y < -0.026f || Y > H + 0.026f) 0f
-                    else if (X < 0f || X > W || Y < 0f || Y > H) 0.5f // marco
-                    else {
-                        val cc = (X / g).toInt(); val cr = (Y / g).toInt()
-                        val tau = floor(t * 4f) / 4f
-                        var m = 0f
-                        for (k in 0 until len) {
-                            val (sx, sy) = cellAt(tau - k * 0.12f)
-                            if (sx == cc && sy == cr) { m = if (k == 0) 1f else 0.85f - 0.4f * k / len; break }
-                        }
-                        if (m == 0f && cc == fx && cr == fy && sin(t * 5f) > -0.2f) m = 0.9f
-                        m
-                    }
-                }
-                snake
-            }
+    // ---------------------------------------------------------------- rejilla
+    // Los videojuegos y los animales se dibujan punto a punto: cada píxel del dibujo es un punto de la
+    // rejilla del fondo (formas sencillas de "brocha gorda", que es lo que se ve bien en los puntos).
+    // [Cells.q] es la distancia entre puntos en unidades de ancho; la mide el patrón con los dos primeros
+    // puntos de cada fotograma. En coordenadas cuadradas (X = u, Y = v·a) un punto mide q en los dos ejes.
+
+    /** Columna de punto con el 0 en el centro de la pantalla. */
+    private fun gx(u: Float, q: Float) = floor((u - 0.5f) / q + 0.25f).toInt()
+    /** Fila de punto (la misma para todos los puntos de una fila). */
+    private fun gy(Y: Float, q: Float) = floor(Y / q + 0.5f).toInt()
+    /** Columnas de puntos que caben a lo ancho. */
+    private fun colsOf(q: Float) = (1f / q).toInt() + 1
+
+    // ---------------------------------------------------------------- videojuegos
+    private fun games(rnd: Random, cells: Cells): F {
+        // juegos clásicos de ordenador, en grande y con pocos detalles
+        return when (rnd.nextInt(6)) {
+            0 -> fallingBlocks(rnd, cells)
+            1 -> brickBreaker(rnd, cells)
+            2 -> maze(rnd, cells)
+            3 -> snake(rnd, cells)
+            4 -> pong(rnd, cells)
+            else -> invaders(rnd, cells)
         }
     }
 
-    /** Bloque de píxel: celda de lado [g] con un hueco fino entre celdas para que se vean los ladrillos. */
-    private fun inCell(fx: Float, fy: Float) = fx > 0.12f && fx < 0.95f && fy > 0.12f && fy < 0.95f
-
-    private fun fallingBlocks(rnd: Random): F {
+    private fun fallingBlocks(rnd: Random, cells: Cells): F {
         // tablero de 10×18; una IA sencilla coloca piezas de 4 casillas, completa líneas y las borra
         val W = 10; val H = 18
         val shapes = listOf(
@@ -628,69 +558,65 @@ object Generator {
             val after = board.copyOf(); c.forEach { (cx, cy) -> if (y + cy >= 0) after[(y + cy) * W + x + cx] = true }
             val full = (0 until H).filter { row -> (0 until W).all { after[row * W + it] } }
             drops += Drop(board, c, x, y, full)
-            // se quitan las líneas llenas y lo de arriba baja
             val nb = BooleanArray(W * H); var dst = H - 1
             for (row in H - 1 downTo 0) if (row !in full) { for (col in 0 until W) nb[dst * W + col] = after[row * W + col]; dst-- }
             board = nb
-            if ((0 until W).any { board[2 * W + it] }) board = BooleanArray(W * H) // casi lleno: tablero nuevo
+            if ((0 until W).any { board[2 * W + it] }) board = BooleanArray(W * H)
         }
         val D = 1.6f // segundos por pieza
-        val cx = rnd.f(0.45f, 0.55f); val cyK = rnd.f(0.62f, 0.68f)
-        val g = 0.052f
+        val cyK = rnd.f(0.56f, 0.6f)
         return { u, v, a, _, _, t ->
-            val bw = W * g; val bh = H * g
-            val x0 = cx - bw / 2; val y0 = a * cyK - bh / 2
-            val X = u - x0; val Y = v * a - y0
-            if (X < -0.03f || X > bw + 0.03f || Y < -0.03f || Y > bh + 0.03f) 0f
-            else if (X < 0f || X > bw || Y > bh) 0.35f // pozo (abierto por arriba)
-            else if (Y < 0f) 0f
-            else {
-                val k = (((t / D).toInt() + 24) % drops.size) // empieza con la partida ya avanzada
-                val fr = (t / D) % 1f
-                val d = drops[k]
-                val col = (X / g).toInt().coerceIn(0, W - 1); val row = (Y / g).toInt().coerceIn(0, H - 1)
-                val fx = X / g - col; val fy = Y / g - row
-                // la pieza cae (a saltos de una casilla) en el 80 % del tiempo y luego parpadean las líneas hechas
-                val fall = (fr / 0.8f).coerceAtMost(1f)
-                val py = (-2 + ((d.y + 2) * fall)).toInt()
-                val inPiece = d.cells.any { (ccx, ccy) -> d.x + ccx == col && py + ccy == row }
-                val landed = fr >= 0.8f
-                val inBoard = d.board[row * W + col] || (landed && d.cells.any { (ccx, ccy) -> d.x + ccx == col && d.y + ccy == row })
-                when {
-                    !inCell(fx, fy) -> 0f
-                    landed && row in d.cleared -> if (((t * 10f).toInt() % 2) == 0) 1f else 0.2f
-                    inPiece && !landed -> 1f
-                    inBoard -> 0.6f
-                    else -> 0f
+            val q = cells.q
+            // cada casilla son 2×2 puntos con un punto de hueco (3 de paso); si no cabe, 1 punto y hueco
+            val P = if (colsOf(q) >= W * 3 + 3) 3 else 2
+            val X = gx(u, q) + (W * P) / 2
+            val Y = gy(v * a, q) - (gy(a * cyK, q) - (H * P) / 2)
+            when {
+                X < -2 || X > W * P || Y < 0 || Y > H * P + 1 -> 0f
+                X == -2 || X == W * P || Y == H * P + 1 -> 0.4f // pozo
+                X < 0 || Y >= H * P -> 0f
+                X % P == P - 1 || Y % P == P - 1 -> 0f // hueco entre casillas
+                else -> {
+                    val col = X / P; val row = Y / P
+                    val k = (((t / D).toInt() + 24) % drops.size)
+                    val fr = (t / D) % 1f
+                    val d = drops[k]
+                    val fall = (fr / 0.8f).coerceAtMost(1f)
+                    val py = (-2 + ((d.y + 2) * fall)).toInt()
+                    val inPiece = d.cells.any { (ccx, ccy) -> d.x + ccx == col && py + ccy == row }
+                    val landed = fr >= 0.8f
+                    val inBoard = d.board[row * W + col] || (landed && d.cells.any { (ccx, ccy) -> d.x + ccx == col && d.y + ccy == row })
+                    when {
+                        landed && row in d.cleared -> if (((t * 10f).toInt() % 2) == 0) 1f else 0.2f
+                        inPiece && !landed -> 1f
+                        inBoard -> 0.65f
+                        else -> 0f
+                    }
                 }
             }
         }
     }
 
-    private fun brickBreaker(rnd: Random): F {
+    private fun brickBreaker(rnd: Random, cells: Cells): F {
         // muro de ladrillos, pala que sigue a la bola y bola que rebota rompiéndolos
         val C = 6; val R = 5
-        val bw = rnd.f(0.72f, 0.82f); val cx = 0.5f
-        val cyK = rnd.f(0.6f, 0.66f); val bh = 0.95f
+        val cyK = rnd.f(0.54f, 0.6f)
         val bricks = BooleanArray(C * R) { true }
         var bx = 0.5f; var by = 0.8f; var vx = 0.33f * (if (rnd.nextBoolean()) 1 else -1); var vy = -0.42f
         var px = 0.5f
         var simT = -1f
         fun reset() { bricks.fill(true); bx = 0.5f; by = 0.8f; vx = abs(vx); vy = -0.42f }
         fun stepSim(dt: Float) {
-            // coordenadas del campo: x 0..1, y 0..1 (alto de campo)
             val oy = by
             bx += vx * dt; by += vy * dt
             if (bx < 0.02f) { bx = 0.02f; vx = abs(vx) }; if (bx > 0.98f) { bx = 0.98f; vx = -abs(vx) }
             if (by < 0.02f) { by = 0.02f; vy = abs(vy) }
-            // pala en y = 0.92 que va hacia la bola con algo de retraso
             px += ((bx - px) * 4f * dt).coerceIn(-0.6f * dt, 0.6f * dt)
             if (by > 0.9f && vy > 0f && abs(bx - px) < 0.12f) { vy = -abs(vy); vx = ((bx - px) / 0.12f * 0.45f).let { if (abs(it) < 0.12f) 0.12f * (if (vx < 0) -1 else 1) else it } }
-            if (by > 1f) { by = 0.85f; vy = -abs(vy) } // por si acaso: nunca se pierde
-            // ladrillos entre y = 0.08 y 0.38
+            if (by > 1f) { by = 0.85f; vy = -abs(vy) }
             val cc = (bx * C).toInt(); val rr = ((by - 0.08f) / 0.3f * R).toInt()
             if (by in 0.08f..0.38f && cc in 0 until C && rr in 0 until R && bricks[rr * C + cc]) {
-                bricks[rr * C + cc] = false; vy = -vy; by = oy // rebota sin meterse en el muro
+                bricks[rr * C + cc] = false; vy = -vy; by = oy
                 if (bricks.none { it }) reset()
             }
         }
@@ -700,28 +626,36 @@ object Generator {
             var n = 0
             while (simT + 0.02f <= t && n < 400) { stepSim(0.02f); simT += 0.02f; n++ }
             if (n >= 400) simT = t
-            val fh = bh
-            val x0 = cx - bw / 2; val y0 = a * cyK - fh / 2
-            val X = (u - x0) / bw; val Y = (v * a - y0) / fh
+            val q = cells.q
+            val Wd = minOf(30, (colsOf(q) - 4) / C * C) // ladrillos de 4 puntos + 1 de hueco
+            val Hd = 50
+            val X = gx(u, q) + Wd / 2
+            val Y = gy(v * a, q) - (gy(a * cyK, q) - Hd / 2)
+            val bw = Wd / C
             when {
-                X < -0.03f || X > 1.03f || Y < -0.03f || Y > 1.02f -> 0f
-                X < 0f || X > 1f || Y < 0f -> 0.5f // paredes y techo
-                Y in 0.08f..0.38f -> {
-                    val cc = (X * C).toInt().coerceIn(0, C - 1); val rr = ((Y - 0.08f) / 0.3f * R).toInt().coerceIn(0, R - 1)
-                    val fx = X * C - cc; val fy = (Y - 0.08f) / 0.3f * R - rr
-                    if (bricks[rr * C + cc] && fx > 0.1f && fx < 0.9f && fy > 0.22f && fy < 0.85f) (if (rr % 2 == 0) 0.8f else 0.5f) else
-                        if (hypot((X - bx) * bw, (Y - by) * fh) < 0.022f) 1f else 0f
+                X < -2 || X > Wd + 1 || Y < -2 || Y >= Hd -> 0f
+                X == -2 || X == Wd + 1 || Y == -2 -> 0.45f // paredes y techo
+                X < 0 || X >= Wd || Y < 0 -> 0f
+                else -> {
+                    val ballX = floor(bx * Wd).toInt(); val ballY = floor(by * Hd).toInt()
+                    val brickTop = 4; val bh = 3
+                    when {
+                        X in ballX - 1..ballX && Y in ballY - 1..ballY -> 1f
+                        Y == Hd - 3 && abs(X + 0.5f - px * Wd) < 3.5f -> 1f // pala
+                        Y in brickTop until brickTop + R * bh && (Y - brickTop) % bh < 2 && X % bw < bw - 1 -> {
+                            val rr = (Y - brickTop) / bh; val cc = X / bw
+                            if (cc < C && bricks[rr * C + cc]) (if (rr % 2 == 0) 0.85f else 0.55f) else 0f
+                        }
+                        else -> 0f
+                    }
                 }
-                abs(Y - 0.93f) < 0.012f && abs(X - px) < 0.12f -> 1f
-                hypot((X - bx) * bw, (Y - by) * fh) < 0.022f -> 1f
-                else -> 0f
             }
         }
     }
 
-    private fun maze(rnd: Random): F {
-        // laberinto con puntitos; un comecocos cuadrado (inventado) se los va comiendo y dos perseguidores rondan
-        val C = 9; val R = 13
+    private fun maze(rnd: Random, cells: Cells): F {
+        // laberinto de pasillos de 2 puntos; un comecocos cuadrado (inventado) se come los puntitos y dos perseguidores rondan
+        val C = 10; val R = 15
         val wallE = Array(R) { BooleanArray(C) { true } }; val wallS = Array(R) { BooleanArray(C) { true } }
         val seen = Array(R) { BooleanArray(C) }
         val route = ArrayList<Int>()
@@ -731,15 +665,13 @@ object Generator {
                 val nx = x + dx; val ny = y + dy
                 if (nx !in 0 until C || ny !in 0 until R || seen[ny][nx]) continue
                 when { dx == 1 -> wallE[y][x] = false; dx == -1 -> wallE[y][nx] = false; dy == 1 -> wallS[y][x] = false; else -> wallS[ny][x] = false }
-                carve(nx, ny); route += y * C + x // vuelta atrás: el recorrido pasa por todas las casillas
+                carve(nx, ny); route += y * C + x
             }
         }
         carve(C / 2, R / 2)
-        // algunos atajos para que no sea un laberinto "perfecto" y se vea más de arcade
         repeat(C * R / 6) { val x = rnd.nextInt(C - 1); val y = rnd.nextInt(R - 1); if (rnd.nextBoolean()) wallE[y][x] = false else wallS[y][x] = false }
         val first = IntArray(C * R) { Int.MAX_VALUE }
         route.forEachIndexed { i, c -> if (first[c] == Int.MAX_VALUE) first[c] = i }
-        // perseguidores: paseos al azar por pasillos abiertos
         fun walk(start: Int, n: Int): IntArray {
             val out = IntArray(n); var c = start; var prev = -1
             for (i in 0 until n) {
@@ -757,218 +689,460 @@ object Generator {
         }
         val ghosts = listOf(walk(0, 400), walk(C * R - 1, 400))
         val routeA = route.toIntArray()
-        val stepT = 0.28f
+        val stepT = 0.3f
         val loop = route.size + 6
-        val cyK = rnd.f(0.6f, 0.66f)
-        val g = 0.088f
+        val cyK = rnd.f(0.54f, 0.6f)
         return { u, v, a, _, _, t ->
-            val mw = C * g; val mh = R * g
-            val x0 = 0.5f - mw / 2; val y0 = a * cyK - mh / 2
-            val X = u - x0; val Y = v * a - y0
-            if (X < -0.02f || X > mw + 0.02f || Y < -0.02f || Y > mh + 0.02f) 0f
-            else {
-                val col = (X / g).toInt().coerceIn(0, C - 1); val row = (Y / g).toInt().coerceIn(0, R - 1)
-                val fx = X / g - col; val fy = Y / g - row
-                val w = 0.2f
-                val wall = X < 0.014f || Y < 0.014f || X > mw - 0.014f || Y > mh - 0.014f ||
-                    (fx > 1f - w && wallE[row][col]) || (fx < w && col > 0 && wallE[row][col - 1]) ||
-                    (fy > 1f - w && wallS[row][col]) || (fy < w && row > 0 && wallS[row - 1][col])
-                if (wall) 0.45f else {
+            val q = cells.q
+            val Wd = C * 3 + 1; val Hd = R * 3 + 1
+            val X = gx(u, q) + Wd / 2
+            val Y = gy(v * a, q) - (gy(a * cyK, q) - Hd / 2)
+            if (X < 0 || X >= Wd || Y < 0 || Y >= Hd) 0f else {
+                val col = (X / 3).coerceAtMost(C - 1); val row = (Y / 3).coerceAtMost(R - 1)
+                val wx = X % 3 == 0; val wy = Y % 3 == 0
+                val wall = when {
+                    wx && wy -> true
+                    wx -> X == 0 || X == Wd - 1 || wallE[row][X / 3 - 1]
+                    wy -> Y == 0 || Y == Hd - 1 || wallS[Y / 3 - 1][col]
+                    else -> false
+                }
+                if (wall) 0.7f else {
                     val step = t / stepT
                     val i = step.toInt() % loop; val fr = step % 1f
-                    fun pos(path: IntArray, k: Int): Pair<Float, Float> {
+                    // posición en puntos (esquina de arriba a la izquierda del bloque de 2×2)
+                    fun pos(path: IntArray, k: Int): Pair<Int, Int> {
                         val a0 = path[k.coerceAtMost(path.size - 1)]; val a1 = path[(k + 1).coerceAtMost(path.size - 1)]
-                        return ((a0 % C) + ((a1 % C) - (a0 % C)) * fr + 0.5f) * g to ((a0 / C) + ((a1 / C) - (a0 / C)) * fr + 0.5f) * g
+                        val x = ((a0 % C) + ((a1 % C) - (a0 % C)) * fr) * 3 + 1
+                        val y = ((a0 / C) + ((a1 / C) - (a0 / C)) * fr) * 3 + 1
+                        return floor(x + 0.5f).toInt() to floor(y + 0.5f).toInt()
                     }
                     val (ex, ey) = pos(routeA, i)
-                    val dE = maxOf(abs(X - ex), abs(Y - ey))
                     var m = 0f
-                    // comecocos cuadrado con un "ojo" que parpadea
-                    if (dE < g * 0.32f) m = if (abs(X - ex - g * 0.08f) < 0.012f && abs(Y - ey + g * 0.1f) < 0.012f && (t * 3f).toInt() % 3 != 0) 0.1f else 1f
+                    if (X in ex..ex + 1 && Y in ey..ey + 1) m = 1f
                     for ((gi, gp) in ghosts.withIndex()) {
-                        val gk = (step.toInt() + gi * 37) % (gp.size - 1)
-                        val (gx, gy) = pos(gp, gk)
-                        val dd = abs(X - gx) + abs(Y - gy)
-                        if (dd < g * 0.36f && dd > g * 0.18f) m = maxOf(m, 0.85f) // rombo hueco
+                        val (gxp, gyp) = pos(gp, (step.toInt() + gi * 37) % (gp.size - 1))
+                        if (X in gxp..gxp + 1 && Y in gyp..gyp + 1) m = maxOf(m, if ((t * 4f).toInt() % 2 == 0) 0.8f else 0.5f)
                     }
-                    if (m == 0f && first[row * C + col] > i && hypot(fx - 0.5f, fy - 0.5f) < 0.16f) m = 0.5f // puntito por comer
+                    // puntito por comer (uno por casilla)
+                    if (m == 0f && first[row * C + col] > i && X % 3 == 1 && Y % 3 == 1) m = 0.25f
                     m
                 }
             }
         }
     }
 
-    // ---------------------------------------------------------------- animales
-    // Siluetas hechas con elipses, cápsulas y triángulos en coordenadas locales (-1..1); relleno tenue,
-    // borde brillante y detalles (ojos, manchas) aparte.
-    private fun ell(x: Float, y: Float, cx: Float, cy: Float, rx: Float, ry: Float) =
-        ((x - cx) / rx).let { it * it } + ((y - cy) / ry).let { it * it } <= 1f
-    private fun cap(x: Float, y: Float, x0: Float, y0: Float, x1: Float, y1: Float, r: Float): Boolean {
-        val dx = x1 - x0; val dy = y1 - y0
-        val k = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy + 1e-6f)).coerceIn(0f, 1f)
-        return hypot(x - x0 - k * dx, y - y0 - k * dy) <= r
-    }
-    private fun tri(x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float): Boolean {
-        val d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
-        val d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
-        val d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
-        return !(((d1 < 0) || (d2 < 0) || (d3 < 0)) && ((d1 > 0) || (d2 > 0) || (d3 > 0)))
-    }
-
-    /**
-     * Figura de animal: [inside] dice si (x, y) locales caen dentro de la silueta en el instante t;
-     */
-    private fun creature(cx: Float, cyK: Float, S: Float, flip: Boolean,
-                         inside: (x: Float, y: Float, t: Float) -> Boolean): F =
-        { u, v, a, _, _, t ->
-            var x = (u - cx) / S; val y = (v * a - a * cyK) / S
-            if (flip) x = -x
-            // silueta maciza de un solo tono: se lee mejor en la rejilla de puntos
-            if (abs(x) > 1.3f || abs(y) > 1.3f || !inside(x, y, t)) 0f else 1f
-        }
-
-    private fun blinking(t: Float, every: Float, ph: Float) = ((t + ph) % every) < 0.18f
-
-    private fun cat(rnd: Random): F {
-        val ph = rnd.f(0f, 5f)
-        return creature(rnd.f(0.4f, 0.6f), rnd.f(0.62f, 0.7f), rnd.f(0.4f, 0.46f), rnd.nextBoolean(), { x, y, t ->
-            // cola que se mece despacio
-            var tail = false
-            var px = -0.38f; var py = 0.78f
-            for (k in 1..7) {
-                val s = k / 7f
-                val nx = -0.38f - 0.42f * s + 0.12f * sin(t * 1.3f + ph) * s * s
-                val ny = 0.78f - 1.0f * s * s
-                if (cap(x, y, px, py, nx, ny, 0.075f)) { tail = true; break }
-                px = nx; py = ny
+    private fun snake(rnd: Random, cells: Cells): F {
+        // serpiente gruesa (casillas de 2×2 puntos) que va a por el premio, crece al comérselo y vuelve a empezar
+        val cols = 15; val rows = rnd.nextInt(20, 25)
+        val cyK = rnd.f(0.54f, 0.6f)
+        val N = 1500
+        val heads = IntArray(N); val lens = IntArray(N); val foods = IntArray(N)
+        val body = ArrayDeque<Int>()
+        fun restart() { body.clear(); val c = (rows / 2) * cols + cols / 2; for (k in 0 until 3) body.addLast(c - k) }
+        restart()
+        var food = rnd.nextInt(cols * rows)
+        var len = 3
+        for (i in 0 until N) {
+            val h = body.first(); val hx = h % cols; val hy = h / cols
+            val fx = food % cols; val fy = food / cols
+            val opts = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1).map { (dx, dy) -> hx + dx to hy + dy }
+                .filter { (x, y) -> x in 0 until cols && y in 0 until rows && (y * cols + x) !in body }
+            if (opts.isEmpty()) { restart(); len = 3 } else {
+                // hacia el premio, con algún rodeo de vez en cuando
+                val (nx, ny) = if (rnd.nextFloat() < 0.15f) opts[rnd.nextInt(opts.size)]
+                    else opts.minByOrNull { (x, y) -> abs(x - fx) + abs(y - fy) }!!
+                val n = ny * cols + nx
+                body.addFirst(n)
+                if (n == food) {
+                    len = if (len >= 26) 3 else len + 3
+                    do { food = rnd.nextInt(cols * rows) } while (food in body)
+                }
+                while (body.size > len) body.removeLast()
             }
-            tail || ell(x, y, 0f, 0.38f, 0.45f, 0.52f) || ell(x, y, 0.28f, 0.18f, 0.24f, 0.42f) ||
-                ell(x, y, 0.38f, -0.33f, 0.29f, 0.25f) ||
-                tri(x, y, 0.16f, -0.45f, 0.24f, -0.82f, 0.38f, -0.52f) || tri(x, y, 0.44f, -0.54f, 0.58f, -0.8f, 0.62f, -0.42f)
-        })
-    }
-
-    private fun dog(rnd: Random): F {
-        // shiba inu sentado: orejas de punta, cola enroscada que se mueve, pecho y hocico blancos
-        val ph = rnd.f(0f, 5f)
-        return creature(rnd.f(0.4f, 0.6f), rnd.f(0.62f, 0.7f), rnd.f(0.4f, 0.46f), rnd.nextBoolean(), { x, y, t ->
-            val wag = 0.06f * sin(t * 6f + ph)
-            val tx = x + 0.45f; val ty = y + 0.02f - wag
-            val dr = hypot(tx, ty)
-            val tail = abs(dr - 0.19f) < 0.08f && !(tx > 0.05f && ty > 0f)
-            tail || ell(x, y, -0.05f, 0.36f, 0.46f, 0.5f) || ell(x, y, 0.25f, 0.16f, 0.25f, 0.44f) ||
-                ell(x, y, 0.35f, -0.38f, 0.28f, 0.25f) || ell(x, y, 0.62f, -0.29f, 0.17f, 0.11f) ||
-                tri(x, y, 0.16f, -0.52f, 0.22f, -0.86f, 0.37f, -0.6f) || tri(x, y, 0.37f, -0.6f, 0.5f, -0.87f, 0.56f, -0.52f)
-        })
-    }
-
-    private fun deer(rnd: Random): F {
-        // ciervo de perfil: baja la cabeza a pastar de vez en cuando y mueve la cola
-        val ph = rnd.f(0f, 9f)
-        val pivX = 0.35f; val pivY = 0.02f
-        return creature(rnd.f(0.45f, 0.55f), rnd.f(0.66f, 0.72f), rnd.f(0.42f, 0.46f), rnd.nextBoolean(), { x, y, t ->
-            val cyc = (t + ph) % 12f
-            val ang = when { cyc < 3f -> 0f; cyc < 4f -> (cyc - 3f); cyc < 8f -> 1f; cyc < 9f -> 1f - (cyc - 8f); else -> 0f } * 1.05f
-            // la cabeza gira hacia abajo alrededor de la base del cuello
-            val c = cos(ang); val s = sin(ang)
-            val hx = pivX + (x - pivX) * c + (y - pivY) * s
-            val hy = pivY - (x - pivX) * s + (y - pivY) * c
-            val head = cap(hx, hy, 0.35f, 0.05f, 0.5f, -0.45f, 0.11f) || ell(hx, hy, 0.58f, -0.5f, 0.16f, 0.1f) ||
-                ell(hx, hy, 0.72f, -0.45f, 0.1f, 0.07f) ||
-                cap(hx, hy, 0.52f, -0.58f, 0.45f, -1.0f, 0.05f) || cap(hx, hy, 0.49f, -0.8f, 0.34f, -0.93f, 0.05f)
-            val tailUp = ((t + ph) % 5f) < 0.4f
-            head || ell(x, y, 0f, 0.15f, 0.5f, 0.25f) ||
-                cap(x, y, -0.36f, 0.3f, -0.38f, 0.86f, 0.05f) || cap(x, y, -0.22f, 0.3f, -0.18f, 0.86f, 0.05f) ||
-                cap(x, y, 0.3f, 0.3f, 0.33f, 0.86f, 0.05f) || cap(x, y, 0.4f, 0.3f, 0.44f, 0.86f, 0.05f) ||
-                ell(x, y, -0.52f, if (tailUp) -0.02f else 0.06f, 0.07f, 0.05f)
-        })
-    }
-
-    private fun birds(rnd: Random): F {
-        val n = rnd.nextInt(4, 8)
-        val bx = FloatArray(n) { rnd.f(0f, 1f) }; val by = FloatArray(n) { rnd.f(0.3f, 0.75f) }
-        val sz = FloatArray(n) { rnd.f(0.06f, 0.11f) }; val sp = FloatArray(n) { rnd.f(0.025f, 0.045f) }
-        val fl = FloatArray(n) { rnd.f(5f, 8f) }; val ph = FloatArray(n) { rnd.f(0f, 6f) }
-        val dir = if (rnd.nextBoolean()) 1f else -1f
+            heads[i] = body.first(); lens[i] = len; foods[i] = food
+        }
         return { u, v, a, _, _, t ->
-            var m = 0f
-            for (i in 0 until n) {
-                // en bandada: avanzan juntos, cada uno a su ritmo, y dan la vuelta a la pantalla
-                val x0 = ((bx[i] + dir * t * sp[i]) % 1.3f + 1.3f) % 1.3f - 0.15f
-                val y0 = a * by[i] + 0.02f * sin(t * 0.8f + ph[i])
-                val s = sz[i]
-                val flap = sin(t * fl[i] + ph[i])
-                val tipY = y0 - s * 0.6f * flap
-                val X = u - x0; val Y = v * a - y0
-                if (abs(X) > s * 1.2f || abs(Y) > s) continue
-                val w = 0.017f
-                if (cap(X, Y, 0f, 0f, -s, tipY - y0, w) || cap(X, Y, 0f, 0f, s, tipY - y0, w) || hypot(X, Y) < w * 1.4f) m = 1f
-            }
-            m
-        }
-    }
-
-    private fun fishes(rnd: Random): F {
-        val n = rnd.nextInt(4, 8)
-        val fy = FloatArray(n) { rnd.f(0.5f, 0.9f) }; val fx = FloatArray(n) { rnd.f(0f, 1.3f) }
-        val sz = FloatArray(n) { rnd.f(0.07f, 0.12f) }; val sp = FloatArray(n) { rnd.f(0.02f, 0.05f) }
-        val d = FloatArray(n) { if (rnd.nextFloat() < 0.7f) 1f else -1f }; val ph = FloatArray(n) { rnd.f(0f, 6f) }
-        val seed = rnd.nextInt()
-        return { u, v, a, c, _, t ->
-            var m = 0f
-            val Y = v * a
-            for (i in 0 until n) {
-                val x0 = ((fx[i] + d[i] * t * sp[i]) % 1.4f + 1.4f) % 1.4f - 0.2f
-                val y0 = a * fy[i] + 0.015f * sin(t * 1.2f + ph[i])
-                val s = sz[i]
-                val X = (u - x0) * d[i]; val YY = Y - y0
-                if (abs(X) > s * 2f || abs(YY) > s) continue
-                val wig = 0.25f * s * sin(t * 6f + ph[i])
-                val body = ell(X, YY, 0f, 0f, s, s * 0.45f)
-                val tail = tri(X, YY, -s * 0.8f, 0f, -s * 1.6f, -s * 0.5f + wig, -s * 1.6f, s * 0.5f + wig)
-                if (body || tail) m = 1f
-            }
-            m
-        }
-    }
-
-    private fun owl(rnd: Random): F {
-        val ph = rnd.f(0f, 5f)
-        return creature(rnd.f(0.42f, 0.58f), rnd.f(0.62f, 0.7f), rnd.f(0.38f, 0.42f), false, { x, y, _ ->
-            ell(x, y, 0f, 0.1f, 0.55f, 0.72f) || tri(x, y, -0.48f, -0.4f, -0.5f, -0.82f, -0.22f, -0.55f) ||
-                tri(x, y, 0.48f, -0.4f, 0.5f, -0.82f, 0.22f, -0.55f) || cap(x, y, -0.95f, 0.85f, 0.95f, 0.85f, 0.06f)
-        })
-    }
-
-    private fun whale(rnd: Random): F {
-        val ph = rnd.f(0f, 8f)
-        val flip = rnd.nextBoolean()
-        val body = creature(rnd.f(0.45f, 0.55f), rnd.f(0.66f, 0.74f), rnd.f(0.46f, 0.5f), flip, { x, y0, t ->
-            val y = y0 - 0.04f * sin(t * 0.7f + ph) // sube y baja despacio
-            val fl = 0.08f * sin(t * 1.4f + ph)
-            ell(x, y, 0.05f, 0f, 0.75f, 0.27f) || cap(x, y, -0.6f, 0.02f, -0.95f, -0.12f + fl, 0.08f) ||
-                tri(x, y, -0.95f, -0.12f + fl, -1.2f, -0.3f + fl, -1.15f, 0.02f + fl) ||
-                tri(x, y, 0.05f, 0.18f, 0.3f, 0.2f, 0.12f, 0.42f)
-        })
-        return { u, v, a, c, r, t ->
-            val m = body(u, v, a, c, r, t)
-            if (m > 0f) m else {
-                // chorro de agua cada pocos segundos, sobre la cabeza
-                val cyc = (t + ph) % 9f
-                if (cyc > 2f) 0f else {
-                    val S = 0.48f
-                    val hx = 0.5f + (if (flip) -0.45f else 0.45f) * S * 0.9f
-                    val top = a * 0.7f - 0.1f * S
-                    val h = 0.18f * sin(PI.toFloat() * cyc / 2f)
-                    val Y = v * a
-                    val dyy = top - Y
-                    if (dyy < 0f || dyy > h) 0f else {
-                        val spread = 0.01f + 0.05f * (dyy / (h + 1e-3f)).pow(2)
-                        if (abs(abs(u - hx) - spread) < 0.012f || abs(u - hx) < 0.008f) 1f else 0f
-                    }
+            val q = cells.q
+            val Wd = cols * 2; val Hd = rows * 2
+            val X = gx(u, q) + Wd / 2
+            val Y = gy(v * a, q) - (gy(a * cyK, q) - Hd / 2)
+            when {
+                X < -2 || X > Wd + 1 || Y < -2 || Y > Hd + 1 -> 0f
+                X == -2 || X == Wd + 1 || Y == -2 || Y == Hd + 1 -> 0.45f // marco
+                X < 0 || X >= Wd || Y < 0 || Y >= Hd -> 0f
+                else -> {
+                    val cell = (Y / 2) * cols + X / 2
+                    val i = ((t * 7f).toInt() % (N - 40)) + 40
+                    var m = 0f
+                    // el cuerpo son las últimas posiciones de la cabeza
+                    for (k in 0 until lens[i]) if (heads[i - k] == cell) { m = if (k == 0) 1f else 0.75f; break }
+                    if (m == 0f && cell == foods[i] && sin(t * 6f) > -0.3f) m = 1f
+                    m
                 }
             }
         }
+    }
+
+    private fun pong(rnd: Random, cells: Cells): F {
+        // tenis de mesa visto desde arriba: dos palas, la bola y la red a rayas
+        val Hd = 48
+        val cyK = rnd.f(0.54f, 0.6f)
+        val sx = rnd.f(0.5f, 0.8f); val sy = rnd.f(0.45f, 0.6f); val ph = rnd.f(0f, 1f)
+        fun tri(x: Float) = abs(((x % 2f) + 2f) % 2f - 1f) // 0..1..0
+        return { u, v, a, _, _, t ->
+            val q = cells.q
+            val Wd = minOf(30, colsOf(q) - 4)
+            val X = gx(u, q) + Wd / 2
+            val Y = gy(v * a, q) - (gy(a * cyK, q) - Hd / 2)
+            if (X < -1 || X > Wd || Y < 0 || Y >= Hd) 0f
+            else if (X == -1 || X == Wd) 0.45f // bandas
+            else {
+                // la bola rebota en las bandas y en las palas; cada pala la persigue con algo de retraso
+                fun ballX(tt: Float) = 1f + tri(tt * sx * 0.5f + ph) * (Wd - 3)
+                val bX = floor(ballX(t)).toInt(); val bY = floor(2f + tri(t * sy * 0.5f) * (Hd - 6)).toInt()
+                val p1 = floor(ballX(t - 0.3f).coerceIn(3f, Wd - 4f) + 0.5f).toInt()
+                val p2 = floor(ballX(t - 0.5f).coerceIn(3f, Wd - 4f) + 0.5f).toInt()
+                when {
+                    X in bX..bX + 1 && Y in bY..bY + 1 -> 1f
+                    Y == 0 && abs(X - p1) <= 3 -> 1f
+                    Y == Hd - 1 && abs(X - p2) <= 3 -> 1f
+                    Y == Hd / 2 && X % 3 != 2 -> 0.35f // red
+                    else -> 0f
+                }
+            }
+        }
+    }
+
+    private fun invaders(rnd: Random, cells: Cells): F {
+        // bichos de píxeles inventados (simétricos, distintos en cada fila) que bajan a saltos y una nave que dispara
+        val rowsN = 3; val colsN = 3
+        val spr = Array(rowsN) { Array(2) { IntArray(7) } } // 2 fotogramas, 7 filas de 7 bits
+        for (k in 0 until rowsN) {
+            val half = IntArray(7) { row -> rnd.nextInt(16) or if (row in 2..4) 0b1000 else 0 }
+            for (fr in 0 until 2) for (row in 0 until 7) {
+                var hb = half[row]
+                if (row == 6) hb = if (fr == 0) 0b0101 else 0b1010 // patitas que alternan
+                var bits = 0
+                for (b in 0 until 4) if (hb and (1 shl b) != 0) { bits = bits or (1 shl (3 + b)) or (1 shl (3 - b)) }
+                spr[k][fr][row] = bits
+            }
+        }
+        val cyK = rnd.f(0.54f, 0.6f)
+        val Hd = 44
+        return { u, v, a, _, _, t ->
+            val q = cells.q
+            val X = gx(u, q); val Y = gy(v * a, q) - (gy(a * cyK, q) - Hd / 2)
+            if (Y < 0 || Y >= Hd) 0f else {
+                val step = (t * 1.6f).toInt()
+                val fr = step % 2
+                val off = ((step % 8) - 4).let { if (it < 0) -it else it } - 2 // de lado a lado
+                var m = 0f
+                // enjambre: 3×3 bichos de 7 puntos con 3 de hueco
+                val sx = X - off + 15; val sy = Y - 2
+                if (sx >= 0 && sy >= 0) {
+                    val ci = sx / 10; val ri = sy / 10; val px = sx % 10; val py = sy % 10
+                    if (ci < colsN && ri < rowsN && px < 7 && py < 7 && spr[ri][fr][py] and (1 shl px) != 0) m = 0.95f
+                }
+                // nave abajo, que va y viene, y su disparo
+                val shipX = floor(9f * sin(t * 0.7f) + 0.5f).toInt()
+                val dy = Y - (Hd - 3)
+                if (dy in 0..2) {
+                    val dx = abs(X - shipX)
+                    if ((dy == 0 && dx == 0) || (dy == 1 && dx <= 1) || (dy == 2 && dx <= 3)) m = 1f
+                }
+                val shotY = Hd - 5 - ((t * 30f) % (Hd - 6)).toInt()
+                val shotX = floor(9f * sin((t - ((Hd - 5 - shotY) / 30f)) * 0.7f) + 0.5f).toInt()
+                if (X == shotX && (Y == shotY || Y == shotY + 1)) m = maxOf(m, 0.8f)
+                if (Y == Hd - 1 && abs(X) <= 16) m = maxOf(m, 0.35f) // suelo
+                m
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- animales
+    // Dibujos de puntos sencillos: "#" punto encendido, "o" ojo (apagado), "a" solo en el primer
+    // fotograma y "b" solo en el segundo (cola, alas, patas…). Cada carácter es un punto de la rejilla.
+    private val SPRITES: Map<String, List<String>> = mapOf(
+        "llama" to listOf(
+            "...................#..#.....",
+            "...................#..#.....",
+            "..................######....",
+            "..................##o####...",
+            "..................########..",
+            "..................#######...",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "...................####.....",
+            "..a................####.....",
+            ".##b...............####.....",
+            ".###########################",
+            "..##########################",
+            "..##########################",
+            "..##########################",
+            "..##########################",
+            "...########################.",
+            "....######################..",
+            "....###..###......###..###..",
+            "....###..###......###..###..",
+            "....##...##........##..##...",
+            "....##...##........##..##...",
+            "....##...##........##..##...",
+            "....##...##........##..##...",
+            "....##...##........##..##...",
+            "...###..###.......###..###..",
+        ),
+        "gato" to listOf(
+            ".....#.......#.........",
+            ".....##.....##.........",
+            ".....###...###.........",
+            ".....#########.........",
+            "....###########........",
+            "....##o###o####........",
+            "....###########........",
+            "....#####.#####........",
+            ".....#########.........",
+            "......#######..........",
+            ".....#########......a..",
+            "....###########....aa..",
+            "...#############...aa..",
+            "...#############...aa..",
+            "..###############..aa..",
+            "..###############..aa..",
+            "..###############..aa..",
+            "..###############..aa..",
+            "..###############..aa..",
+            "..###############..aa.b",
+            "..###############..aa.b",
+            "..################aaabb",
+            "..##..#######..#######.",
+            "..##..#######..######..",
+            ".###..#######.####.....",
+        ),
+        "perro" to listOf(
+            "....................##......",
+            "...................####.....",
+            "..................#######...",
+            "..................##o#####..",
+            "..................#########.",
+            "..................#########.",
+            "..................######....",
+            ".................#######....",
+            ".a..............########....",
+            ".##.............#######.....",
+            "..##b...........#######.....",
+            "...##b##################....",
+            "....####################....",
+            "....####################....",
+            "....####################....",
+            "....####################....",
+            ".....##################.....",
+            ".....###..##....##..###.....",
+            ".....###..##....##..###.....",
+            ".....##...##....##...##.....",
+            ".....##...##....##...##.....",
+            ".....##...##....##...##.....",
+            "....###..###...###..###.....",
+        ),
+        "ciervo" to listOf(
+            ".........#...#..#...#.......",
+            ".........#...#..#...#.......",
+            "..........#.#....#.#........",
+            "...........##....##.........",
+            "............#....#..........",
+            ".............####...........",
+            "............######..........",
+            "............##o####.........",
+            "............########........",
+            "............#######.........",
+            ".............####...........",
+            ".............####...........",
+            ".............####...........",
+            ".............####...........",
+            "...........######...........",
+            ".a.........######...........",
+            ".##b#####################...",
+            "..#######################...",
+            "..#######################...",
+            "..#######################...",
+            "..#######################...",
+            "...#####################....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+            "...##.##...........##.##....",
+        ),
+        "buho" to listOf(
+            "....##..............##.....",
+            "....###............###.....",
+            "....#################......",
+            "...###################.....",
+            "...####################....",
+            "...###....######....###....",
+            "...##..oo..####..oo..##....",
+            "...##..aa..####..aa..##....",
+            "...###....##.###....###....",
+            "...#########..#########....",
+            "...##########.#########....",
+            "...####################....",
+            "...####################....",
+            "...####.##.####.##.####....",
+            "...#####.##.####.##.###....",
+            "...####################....",
+            "...####.##.####.##.####....",
+            "...#####.##.####.##.###....",
+            "...####################....",
+            "....##################.....",
+            ".....################......",
+            "......##..######..##.......",
+            ".##########################",
+            ".##########################",
+        ),
+        "conejo" to listOf(
+            ".........##..##.......",
+            ".........##..##.......",
+            ".........##..##.......",
+            ".........##..##.......",
+            ".........##..##.......",
+            ".........##..##.......",
+            "........##########....",
+            ".......############...",
+            ".......###o###o####...",
+            ".......############...",
+            ".......#####..#####...",
+            "........##########....",
+            ".........########.....",
+            "........##########....",
+            ".......############...",
+            "......##############..",
+            ".....###############..",
+            ".....################.",
+            ".##..################.",
+            ".###.################.",
+            "..##.################.",
+            ".....################.",
+            "......##############..",
+            ".....####......####...",
+        ),
+        "tortuga" to listOf(
+            "..........########............",
+            ".........##########...........",
+            "........##.#####.###..........",
+            ".......######.#######.........",
+            "......####.#####.######.......",
+            "......#################.####..",
+            "......##################o###..",
+            "......##################.###..",
+            "....##########################",
+            "...#########################..",
+            ".......aa.....aa...aa..aa.....",
+            ".......bbb...bbb..bbb..bbb....",
+        ),
+        "ballena" to listOf(
+            ".........a...a...............",
+            "..........a.a................",
+            "...........a.................",
+            "..........b.b................",
+            ".........b...b...............",
+            "..........b.b................",
+            "..........#####..............",
+            ".......############..........",
+            ".....################........",
+            "....###################......",
+            "...######################...#",
+            "..###o###################..##",
+            "..########################.##",
+            "..###########################",
+            "...##########################",
+            "....########.##############..",
+            ".....#####....##########.....",
+            "........##....###............",
+        ),
+        "pajaros" to listOf(
+            "a.........a................",
+            ".aa.....aa.................",
+            "...aa.aa...................",
+            ".bb..#..bb.................",
+            "b..bb.bb..b................",
+            "...........................",
+            "...............a.........a.",
+            "................aa.....aa..",
+            "..................aa.aa....",
+            "................bb..#..bb..",
+            "...............b..bb.bb..b.",
+        ),
+        "peces" to listOf(
+            "..........#####.......",
+            "a.......#########.....",
+            "aa....############....",
+            "aab..#####o########...",
+            ".abb################..",
+            ".abb################..",
+            "aab..##############...",
+            "aa....############....",
+            "a.......#########.....",
+            "..........#####.......",
+        ),    )
+
+    private fun spriteHit(s: List<String>, x: Int, y: Int, frame: Int): Boolean {
+        if (y < 0 || y >= s.size || x < 0 || x >= s[y].length) return false
+        return when (s[y][x]) { '#' -> true; 'a' -> frame == 0; 'b' -> frame == 1; else -> false }
+    }
+
+    /** Un animal grande, quieto, abajo-centro, que cambia de fotograma (cola, orejas…) de vez en cuando. */
+    private fun animal(name: String, rnd: Random, cells: Cells): F {
+        val s = SPRITES.getValue(name)
+        val w = s[0].length; val h = s.size
+        val flip = rnd.nextBoolean()
+        val cyK = rnd.f(0.72f, 0.78f) // línea de los pies
+        val ph = rnd.f(0f, 4f); val rate = rnd.f(1.2f, 1.8f)
+        return { u, v, a, _, _, t ->
+            val q = cells.q
+            var x = gx(u, q) + w / 2
+            if (flip) x = w - 1 - x
+            val y = gy(v * a, q) - (gy(a * cyK, q) - h)
+            val frame = if (((t + ph) * rate).toInt() % 3 == 0) 1 else 0
+            if (spriteHit(s, x, y, frame)) 1f else 0f
+        }
+    }
+
+    /** Animalitos pequeños (pájaros, peces) que cruzan la pantalla en dos tandas. */
+    private fun flock(name: String, rnd: Random, cells: Cells): F {
+        val s = SPRITES.getValue(name)
+        val w = s[0].length; val h = s.size
+        val rtl = rnd.nextBoolean() // de derecha a izquierda (el dibujo se da la vuelta)
+        val sp = rnd.f(1.5f, 2.5f) // puntos por segundo
+        val cyK = rnd.f(0.55f, 0.62f)
+        val ph = rnd.f(0f, 100f)
+        return { u, v, a, _, _, t ->
+            val q = cells.q
+            val cols = colsOf(q)
+            val span = cols + w + 4
+            val X0 = if (rtl) -gx(u, q) else gx(u, q)
+            val Y0 = gy(v * a, q) - gy(a * cyK, q)
+            val frame = ((t * 3f).toInt()) % 2
+            var m = 0f
+            for (k in 0..1) {
+                val shift = (((t + ph) * sp).toInt() + k * span / 2) % span
+                val x = (((X0 + cols / 2 + w - shift) % span) + span) % span
+                val y = Y0 + if (k == 0) h + 4 else -4 // una tanda arriba y otra abajo
+                if (spriteHit(s, if (rtl) w - 1 - x else x, y, frame)) m = 1f
+            }
+            m
+        }
+    }
+
+    private fun creatureOf(name: String, rnd: Random, cells: Cells): F = when (name) {
+        "pajaros", "peces" -> flock(name, rnd, cells)
+        else -> animal(name, rnd, cells)
     }
 
     // ---------------------------------------------------------------- fotos
