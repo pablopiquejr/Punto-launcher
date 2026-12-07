@@ -129,12 +129,13 @@ class WeatherView(ctx: Context) : View(ctx) {
     /** 0 izquierda, 1 centro, 2 derecha */
     var align = 2
 
-    private val N = 19
+    private val N = 25
     private val d = ctx.resources.displayMetrics.density
     // tamaños encajados en la cuadrícula de LEDs del fondo (divisiones exactas de su paso)
-    private val pitch = LedGrid.snap(6.5f * d)
-    private val textDot = LedGrid.snap(2.6f * d)
-    private val labelDot = LedGrid.snap(1.6f * d)
+    // mismo tamaño que la matriz de la mascota (25 puntos de un tercio de la cuadrícula) y mismo texto
+    private val pitch get() = if (LedGrid.active) LedGrid.pitch / 3f else 4f * d
+    private val labelDot get() = LedGrid.snap(1.6f * d)
+    private val label get() = sky?.let { "${temp}° ${it.label}" } ?: ""
     private val loc = IntArray(2)
     /** Desplazamiento para que los puntos de paso [step] caigan en la rejilla común. */
     private fun gx(x: Float, step: Float) = if (LedGrid.active) { getLocationInWindow(loc); LedGrid.shift(loc[0] + x, LedGrid.ox, step) } else 0f
@@ -158,8 +159,8 @@ class WeatherView(ctx: Context) : View(ctx) {
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         // ancho = lo que ocupe más: el icono, la temperatura o el texto (p. ej. "NUBES Y CLAROS")
         fun tw(t: String, dot: Float) = DotFont.normalize(t).length * (DotFont.W + 1) * dot
-        val w = (maxOf(N * pitch, tw("-88°", textDot), tw(sky?.label ?: "", labelDot), Sky.values().maxOf { tw(it.label, labelDot) }) + 4 * d).toInt()
-        val h = (N * pitch + 8 * d + DotFont.H * textDot + 8 * d + DotFont.H * labelDot + 4 * d).toInt()
+        val w = (maxOf(N * pitch, tw(label, labelDot), Sky.values().maxOf { tw("-88° " + it.label, labelDot) }) + 4 * d).toInt()
+        val h = (N * pitch + 8 * d + DotFont.H * labelDot + 4 * d).toInt()
         setMeasuredDimension(resolveSize(w, wSpec), resolveSize(h, hSpec))
     }
 
@@ -169,13 +170,14 @@ class WeatherView(ctx: Context) : View(ctx) {
         val iconW = N * pitch
         var x0 = when (align) { 0 -> 0f; 1 -> (width - iconW) / 2f; else -> width - iconW - 2 * d }
         x0 += gx(x0 + pitch / 2, pitch)
-        val y0 = gy(pitch / 2, pitch)
+        val y0 = 2 * d + gy(2 * d + pitch / 2, pitch)
         val r = pitch * 0.36f
         for (row in 0 until N) for (col in 0 until N) {
             // coordenadas -1..1, y hacia abajo
             val x = (col + 0.5f) / N * 2f - 1f
             val y = (row + 0.5f) / N * 2f - 1f
-            val (i, hot) = shade(s, x, y, col, row, time)
+            // los dibujos se pensaron para 19×19: columnas y filas se pasan a esa escala
+            val (i, hot) = shade(s, x, y, col * 19 / N, row * 19 / N, time)
             val cx = x0 + col * pitch + pitch / 2; val cy = y0 + row * pitch + pitch / 2
             // apagado: no se dibuja nada, se ve el fondo de pantalla tal cual (mismo color, mismos LEDs)
             if (i <= 0.02f) continue
@@ -184,17 +186,16 @@ class WeatherView(ctx: Context) : View(ctx) {
             c.drawCircle(cx, cy, r * (0.6f + 0.4f * i), paint)
             claim(cx, cy, r * (0.6f + 0.4f * i))
         }
-        val top = N * pitch + 8 * d
-        dots(c, "${temp}°", textDot, top, fg)
-        dots(c, s.label, labelDot, top + DotFont.H * textDot + 8 * d, dim)
+        // grados y estado en una sola línea gris, centrada bajo el icono (como el nombre de la mascota)
+        dots(c, label, labelDot, y0 + iconW + 8 * d, dim, x0 + iconW / 2f)
         LedGrid.setMask(this, HashSet(claimed))
         if (LedGrid.active) LedGrid.drawn(this, wloc[0], wloc[1], if (shown) vis else null)
     }
 
-    private fun dots(c: Canvas, text: String, dot: Float, top: Float, color: Int) {
+    private fun dots(c: Canvas, text: String, dot: Float, top: Float, color: Int, center: Float) {
         val t = DotFont.normalize(text)
         val w = t.length * (DotFont.W + 1) * dot - dot
-        var x = when (align) { 0 -> 0f; 1 -> (width - w) / 2f; else -> width - w - 2 * d }
+        var x = (center - w / 2f).coerceIn(0f, maxOf(0f, width - w))
         x += gx(x + dot / 2, dot)
         val top = top + gy(top + dot / 2, dot)
         paint.color = color

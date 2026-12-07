@@ -1,7 +1,12 @@
-37
-7.30
+38
+7.31
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.31
+- El cursor que parpadea abajo es un cuadradito de 2x2 bombillas del mismo tamaño que las del fondo y los tres puntos.
+- El icono del tiempo tiene el mismo tamaño que la mascota (misma matriz de puntos) y el mismo texto debajo.
+- Los grados van en la linea gris de abajo junto al estado (p. ej. "5° NUBES Y CLAROS"), centrada bajo el icono.
 
 7.30
 - Crear fondo: todos los animales juntos en un tema ANIMALES; cada vez que generas sale uno distinto (gato, shiba, ciervo, pajaros, peces, buho o ballena).

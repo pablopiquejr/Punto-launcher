@@ -228,7 +228,19 @@ class DotTextView(ctx: Context) : View(ctx) {
             }
             x0 += charW
         }
-        if (cursorOn) {
+        if (cursorOn && cursorBig && grid && LedGrid.active) {
+            // cursor grande: con las mismas bombillas que el fondo (y que los tres puntos de ajustes)
+            paint.color = accent
+            val P = LedGrid.pitch; val rc = P * 0.36f
+            // cuadradito de 2×2 bombillas, pegado a la última letra y centrado en la altura del texto
+            var bx = x0 + dot / 2; bx += LedGrid.shift(loc[0] + bx, LedGrid.ox, P); if (bx < x0 - 0.5f) bx += P
+            var by = top + DotFont.H * dot / 2 - P / 2; by += LedGrid.shift(loc[1] + by, LedGrid.oy, P)
+            for (j in 0 until 2) for (i in 0 until 2) {
+                val xx = bx + i * P; val yy = by + j * P
+                c.drawCircle(xx, yy, rc, paint)
+                if (claiming) LedGrid.claim(loc[0] + xx, loc[1] + yy, rc, claimed, vis)
+            }
+        } else if (cursorOn) {
             paint.color = accent
             val step = if (cursorBig) 2 else 1
             val rc = if (cursorBig) dot * 0.8f else r
