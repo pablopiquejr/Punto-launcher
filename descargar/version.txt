@@ -1,2 +1,42 @@
-33
+34
+7.27
+
+NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.27
+- Ojos del shiba (y del conejo, pollito y pinguino) con un puntito de brillo dentro: ya no dan miedo al abrirlos.
+- Este historial de novedades en version.txt.
+
 7.26
+- Las seis mascotas vuelven a su diseño del principio (rellenas, cara clara) y todas tienen las once emociones.
+
+7.25
+- Mascota con emociones: feliz, enamorada, risa, sorpresa, guiño, mareada, saludo, dormida, aburrida y con hambre.
+- Te saluda contenta al desbloquear el movil; al tocarla reacciona; si la tocas mucho se marea.
+- Sonido de cada animal (guau, miau, pio...), solo en modo sonido. Ajustes > Sonido de la mascota.
+- Ojos del gato con pupila.
+- Fondos de animales: solo la silueta, sin detalles.
+
+7.24
+- Tema VIDEOJUEGOS con estetica arcade: bloques que caen, rompeladrillos y laberinto con comecocos.
+
+7.23
+- Juguetes de puntos solo en blanco y negro, como la matriz de los Nothing.
+- Juguete MASCOTA: shiba, gato, conejo, pollito, panda o pinguino.
+- Temas de animales para crear fondos: gato, perro, ciervo, pajaros, peces, buho y ballena.
+- Fondo especial JUEGO DE LA VIDA: dibujas las casillas vivas y se simula en tiempo real.
+
+7.22
+- Flecha y cursor del buscador con puntos gruesos.
+- Tamaño de letra: pequeña, normal, grande o enorme.
+- Accesos de inicio: la fila va con el dedo y se queda donde la sueltas.
+- Juguetes de puntos en inicio: cara o cruz, dado, bola magica, piedra papel tijera, caritas, botella, reloj, bateria, cronometro y nivel.
+- Temas INFORMATICA y VIDEOJUEGOS; al mezclar dos temas cada uno va en su sitio.
+
+Antes de 7.22
+- Mantener pulsado el fondo abre ajustes; opcion de quitar el boton de ajustes; + para añadir accesos.
+- Creador de fondos con temas y fotos; ajustes con explicacion en puntos; tildes separadas en el teclado.
+- Bloqueo de apps con problemas, limite diario y tiempo restante en el Glyph (Live Update).
+- Renombrar y etiquetar apps; boton de buscar y aplicar actualizaciones.
+- Aviso de version nueva en inicio y actualizacion desde GitHub.
+- Teclado de puntos, icono del tiempo, fondos animados y cuadricula de LEDs comun.

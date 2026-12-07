@@ -25,6 +25,9 @@ En la pantalla principal solo hay **las apps que tú fijes (de 1 a 12)**, única
 - **Deslizar ← / →** y **Tocar la hora**: qué app abre cada gesto.
 - **Salir del launcher** y **Ajustes del móvil**: por si quieres volver a tu launcher anterior.
 
+## Novedades
+Lo que trae cada versión está en [`descargar/version.txt`](descargar/version.txt), debajo del número de versión.
+
 ## Instalar
 - **APK ya compilado:** pasa `Punto-launcher.apk` al móvil, ábrelo y permite instalar desde esa fuente.
 - **Desde el código:** abre esta carpeta en Android Studio → Run ▶ (o `./gradlew assembleRelease`).

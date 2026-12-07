@@ -579,7 +579,11 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         fun eye(cx: Float, cy: Float, mode: Int, l: Float, r: Float = 1.3f, cat: Boolean = false) {
             when (mode) {
                 0 -> if (cat) { tmp.fe(cx, cy, 1.8f, 2.1f, 1f); tmp.fe(cx, cy + 0.3f, 0.9f, 1f, 0f) } // pupila dentro del ojo
-                     else tmp.fe(cx, cy, r, r, l)
+                     else {
+                         tmp.fe(cx, cy, r, r, l)
+                         // ojo oscuro con brillo dentro: así mira tierno y no da miedo
+                         if (l < 0.5f) { tmp.put(Math.round(cx - 0.6f), Math.round(cy - 0.6f), 1f) }
+                     }
                 1 -> tmp.fl(cx - 1.6f, cy + 0.4f, cx + 1.6f, cy + 0.4f, l)
                 2 -> { tmp.fl(cx - 1.6f, cy + 0.8f, cx, cy - 0.8f, l); tmp.fl(cx, cy - 0.8f, cx + 1.6f, cy + 0.8f, l) }
                 3 -> tmp.fill(if (l > 0.5f) 1f else 0f) { x, y ->
@@ -598,7 +602,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
                 tmp.fe(12f, 13.5f, 9f, 8f, 0.55f)
                 tmp.fe(12f, 17.5f, 5.5f, 4f, 1f); tmp.fe(6.5f, 15.5f, 2.5f, 2f, 1f); tmp.fe(17.5f, 15.5f, 2.5f, 2f, 1f)
                 tmp.fe(8.5f, 9.2f, 1.1f, 0.7f, 1f); tmp.fe(15.5f, 9.2f, 1.1f, 0.7f, 1f)
-                eye(8.5f, 12f, eL, 0f, 1.6f); eye(15.5f, 12f, eR, 0f, 1.6f)
+                eye(8.5f, 12f, eL, 0f, 1.5f); eye(15.5f, 12f, eR, 0f, 1.5f)
                 tmp.fe(12f, 15.3f, 1.6f, 1.1f, 0f)
                 tmp.put(12, 16, 0f); tmp.put(11, 17, 0f); tmp.put(13, 17, 0f)
                 if (mood in intArrayOf(1, 7, 10) || (mood == 0 && (now() % 6000) < 2500)) tmp.fe(12f, 19f, 1.3f, 1.4f, 0.35f)
