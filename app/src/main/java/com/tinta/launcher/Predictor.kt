@@ -11,7 +11,7 @@ import java.text.Normalizer
  */
 class Predictor(private val file: File?) {
     /** Correcciones del corrector del sistema para una palabra. */
-    class Spell(val inDictionary: Boolean, val typo: Boolean, val suggestions: List<String>)
+    class Spell(val inDictionary: Boolean, val typo: Boolean, val suggestions: List<String>, val recommended: Boolean = false)
 
     private val words = HashMap<String, Int>()             // palabra → veces escrita
     private val pairs = HashMap<String, HashMap<String, Int>>() // anterior → (siguiente → veces)
@@ -130,9 +130,12 @@ class Predictor(private val file: File?) {
         byFold[fold(w)]?.let { same -> if (same.size == 1 && same[0] != w) return same[0] }
         if (spell != null) {
             if (spell.inDictionary) return null
+            // lo que proponga el corrector del sistema (el de Google) va primero: si lo marca como errata
+            // o como sugerencia recomendada, se sustituye
             val s0 = spell.suggestions.firstOrNull()?.lowercase() ?: return null
-            if (!spell.typo || ' ' in s0) return null
-            return if (distance(fold(w), fold(s0)) <= (if (w.length <= 4) 1 else 2)) s0 else null
+            if (!(spell.typo || spell.recommended) || ' ' in s0) return null
+            val max = when { w.length <= 3 -> 1; w.length <= 6 -> 2; else -> 3 }
+            return if (distance(fold(w), fold(s0)) <= max) s0 else null
         }
         // sin corrector del sistema: solo errores de una letra en palabras largas
         if (w.length < 4) return null

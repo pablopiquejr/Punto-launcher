@@ -117,15 +117,34 @@ class DotKeyboardService : InputMethodService() {
                     spellCache[word] = Predictor.Spell(
                         inDictionary = a and android.view.textservice.SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0,
                         typo = a and android.view.textservice.SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0,
-                        suggestions = sugs)
+                        suggestions = sugs,
+                        recommended = a and android.view.textservice.SuggestionsInfo.RESULT_ATTR_HAS_RECOMMENDED_SUGGESTIONS != 0)
                     if (spellCache.size > 300) spellCache.remove(spellCache.keys.first())
-                    handler.post { refresh() }
+                    handler.post { lateFix(word); refresh() }
                 }
             }, true)
         } catch (_: Exception) { spell = null }
     }
 
     private val pendingSpell = HashMap<Int, String>()
+
+    /** Palabra que ya terminaste (con espacio o signo) antes de que respondiera el corrector de Google. */
+    private var waiting: Triple<String, String, String?>? = null // palabra, separador, anterior
+
+    /** Llega tarde la respuesta del corrector: si el texto sigue igual, se corrige igualmente. */
+    private fun lateFix(word: String) {
+        val (w, sep, prev) = waiting ?: return
+        if (w != word) return
+        waiting = null
+        val ic = ic() ?: return
+        val fix = predictor.autocorrect(w, spellCache[w]) ?: return
+        val tail = w + sep
+        if (ic.getTextBeforeCursor(tail.length + 1, 0)?.toString()?.let { it.endsWith(tail) && (it.length == tail.length || !it[0].isLetter()) } != true) return
+        val out = Predictor.matchCase(fix, w)
+        ic.beginBatchEdit(); ic.deleteSurroundingText(tail.length, 0); ic.commitText(out + sep, 1); ic.endBatchEdit()
+        lastFix = w to (out + sep)
+        if (learnOn) predictor.learn(out, prev)
+    }
     private var cookie = 1
 
     private fun askSpell(word: String) {
@@ -217,10 +236,15 @@ class DotKeyboardService : InputMethodService() {
                 ic.commitText(s, 1)
                 lastFix = null
                 if (learnOn && word.isNotEmpty()) predictor.learn(word, prev)
+                // el corrector de Google aún no ha contestado por esta palabra: se corrige cuando conteste
+                waiting = if (correctOn && word.isNotEmpty() && spell != null && word !in spellCache) {
+                    if (word !in pendingSpell.values) { spellAsked.remove(word); askSpell(word) }; Triple(word, s, prev)
+                } else null
             }
         } else {
             ic.commitText(s, 1)
             lastFix = null
+            waiting = null
         }
         view?.let { if (it.shift && !it.capsLock && s.length == 1 && s[0].isLetter()) it.shift = false }
         if (s == " " || s == "." || s == "?" || s == "!") updateShift()
@@ -229,6 +253,7 @@ class DotKeyboardService : InputMethodService() {
 
     private fun delete() {
         val ic = ic() ?: return
+        waiting = null
         // borrar justo después de una corrección automática la deshace (y esa palabra ya no se corrige)
         lastFix?.let { (orig, done) ->
             lastFix = null

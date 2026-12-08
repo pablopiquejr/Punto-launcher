@@ -29,6 +29,8 @@ class PredictorTest {
         assertEquals("hola", p.autocorrect("holq", Predictor.Spell(false, true, listOf("hola", "hoja"))))
         assertNull("si el corrector dice que existe, se deja", p.autocorrect("whatsapear", Predictor.Spell(true, false, emptyList())))
         assertNull("sugerencia demasiado distinta", p.autocorrect("xyzzy", Predictor.Spell(false, true, listOf("casa"))))
+        assertEquals("recomendada por Google", "mañana", p.autocorrect("mnaana", Predictor.Spell(false, false, listOf("mañana"), recommended = true)))
+        assertNull("sin errata ni recomendada no toca", p.autocorrect("mnaana", Predictor.Spell(false, false, listOf("mañana"))))
     }
 
     @Test fun sinCorrectorSoloErroresDeUnaLetra() {
@@ -105,6 +107,21 @@ class KeyboardSuggestTest {
         assertEquals("y ya no la vuelve a corregir", "la cancion ", et.text.toString())
         l.type("Tambien. ")
         assertEquals("mantiene la mayúscula y el punto", "la cancion También. ", et.text.toString())
+    }
+
+    @Test fun siGoogleContestaTardeCorrigeIgualmente() {
+        val (svc, l, et) = setup()
+        l.type("vamos al zine ")
+        assertEquals("vamos al zine ", et.text.toString())
+        val c = DotKeyboardService::class.java
+        c.getDeclaredField("waiting").apply { isAccessible = true }.set(svc, Triple("zine", " ", "al"))
+        @Suppress("UNCHECKED_CAST")
+        (c.getDeclaredField("spellCache").apply { isAccessible = true }.get(svc) as MutableMap<String, Predictor.Spell>)["zine"] =
+            Predictor.Spell(false, true, listOf("cine"))
+        c.getDeclaredMethod("lateFix", String::class.java).apply { isAccessible = true }.invoke(svc, "zine")
+        assertEquals("vamos al cine ", et.text.toString())
+        l.type("\b")
+        assertEquals("borrar lo deshace", "vamos al zine", et.text.toString())
     }
 
     @Test fun tocarUnaSugerenciaLaEscribe() {

@@ -1,7 +1,12 @@
-64
-7.59
+65
+7.60
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.60
+- El corrector automatico usa lo que propone el corrector de Google: si Google marca la palabra como errata o recomienda otra, se sustituye al pulsar espacio
+- Si escribes rapido y Google contesta despues del espacio, la palabra se corrige igualmente (borrar justo despues lo deshace)
+- Ajustes > Teclado > Corrector de Google: dice si esta activo y abre los ajustes del movil para activarlo
 
 7.59
 - Teclado de puntos: barra de sugerencias encima de las teclas (3 palabras; toca una para escribirla)

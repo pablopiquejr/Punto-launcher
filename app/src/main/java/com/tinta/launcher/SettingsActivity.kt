@@ -202,6 +202,12 @@ class SettingsActivity : Activity() {
                 info = "Al pulsar espacio corrige la palabra si está mal escrita y pone las tildes que faltan. Si no la querías, borra justo después y vuelve a lo que escribiste.") {
                 cfg.kbAutocorrect = !cfg.kbAutocorrect; build()
             }
+            if (cfg.kbSuggest) {
+                val g = Keyboard.spellChecker(this)
+                row("CORRECTOR DE GOOGLE", when (g) { 2 -> "ACTIVO"; 1 -> "ACTIVAR"; else -> "NO HAY" }, accent = g == 1,
+                    info = "El teclado de puntos usa el corrector ortográfico del sistema, el mismo que usa Google, para corregir y sugerir. " +
+                        "Tócalo para abrir los ajustes del móvil y activarlo (Corrector ortográfico · Google).") { Keyboard.openSpellSettings(this) }
+            }
             if (cfg.kbSuggest) row("OLVIDAR PALABRAS", "BORRAR", info = "Borra las palabras que el teclado ha aprendido de lo que escribes.") {
                 Predictor.forget(java.io.File(filesDir, "teclado.txt"))
                 android.widget.Toast.makeText(this, "Palabras aprendidas borradas", android.widget.Toast.LENGTH_SHORT).show()
@@ -389,6 +395,30 @@ object Keyboard {
         val current = android.provider.Settings.Secure.getString(ctx.contentResolver,
             android.provider.Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
         return if (current == mine.id) 2 else 1
+    }
+
+    /** Corrector ortográfico del sistema (el de Google): 2 = activo, 1 = desactivado. */
+    fun spellChecker(ctx: android.content.Context): Int {
+        val tsm = ctx.getSystemService(android.content.Context.TEXT_SERVICES_MANAGER_SERVICE) as? android.view.textservice.TextServicesManager ?: return 1
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) { if (tsm.isSpellCheckerEnabled && tsm.currentSpellCheckerInfo != null) 2 else 1 }
+            else {
+                val s = tsm.newSpellCheckerSession(null, null, object : android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener {
+                    @Deprecated("Deprecated in Java") override fun onGetSuggestions(r: Array<out android.view.textservice.SuggestionsInfo>?) {}
+                    override fun onGetSentenceSuggestions(r: Array<out android.view.textservice.SentenceSuggestionsInfo>?) {}
+                }, true)
+                if (s != null) { s.close(); 2 } else 1
+            }
+        } catch (_: Exception) { 1 }
+    }
+
+    /** Abre la pantalla del corrector ortográfico del móvil (o la de teclados si la marca la esconde). */
+    fun openSpellSettings(a: android.app.Activity) {
+        val tries = listOf(
+            android.content.Intent().setClassName("com.android.settings", "com.android.settings.Settings\$SpellCheckersSettingsActivity"),
+            android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS),
+            android.content.Intent(android.provider.Settings.ACTION_LOCALE_SETTINGS))
+        for (i in tries) try { a.startActivity(i); return } catch (_: Exception) { }
     }
 
     fun canSwitchSilently(ctx: android.content.Context) =
