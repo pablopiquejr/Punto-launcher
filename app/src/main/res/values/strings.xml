@@ -2,4 +2,6 @@
 <resources>
     <string name="ime_name">Punto · teclado</string>
     <string name="ime_subtype">Español (puntos)</string>
+    <string name="wall_name">Punto · fondo animado</string>
+    <string name="wall_desc">El fondo de puntos que elijas en Punto, moviéndose también en el bloqueo y detrás de las apps.</string>
 </resources>

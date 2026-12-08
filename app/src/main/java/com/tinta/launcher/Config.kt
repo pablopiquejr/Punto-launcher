@@ -19,6 +19,8 @@ data class App(val label: String, val component: ComponentName, val orig: String
 /** Ajustes guardados, compartidos por todas las pantallas. */
 class Config(ctx: Context) {
     private val p = ctx.getSharedPreferences("tinta", Context.MODE_PRIVATE)
+    /** Para enterarse de cambios (el fondo animado del sistema escucha "wall" y "anim"). */
+    val prefs: android.content.SharedPreferences get() = p
 
     var wallpaper: String
         get() = p.getString("wall", Wallpapers.DEFAULT)!!

@@ -1,7 +1,13 @@
-65
-7.60
+66
+7.61
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.61
+- Crear fondo > Exportar > Guardar imagen: guarda el fondo en la galeria (carpeta Punto) a la medida de tu pantalla y abre Compartir para mandarlo a otro movil, tablet u ordenador
+- Fondo animado tambien fuera de Punto: con "Fondo en el sistema" y "Fondo animado" encendidos, el fondo se mueve en la pantalla de bloqueo y detras de las apps (Android pide confirmarlo una vez con "Establecer fondo")
+- Una vez puesto, cada fondo nuevo (de serie, creado, foto o juego de la vida) cambia alli al momento, sin volver a preguntar
+- Solo se anima mientras se ve; si apagas el fondo animado, se queda quieto
 
 7.60
 - El corrector automatico usa lo que propone el corrector de Google: si Google marca la palabra como errata o recomienda otra, se sustituye al pulsar espacio

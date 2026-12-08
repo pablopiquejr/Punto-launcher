@@ -137,7 +137,7 @@ class SettingsActivity : Activity() {
                 cfg.animate = !cfg.animate; build()
             }
             row("FONDO EN EL SISTEMA", if (cfg.syncSystem) "SI" else "NO",
-                info = "Pone el mismo fondo en la pantalla de bloqueo y detrás de las apps.") {
+                info = "Pone el mismo fondo en la pantalla de bloqueo y detrás de las apps. Con el fondo animado encendido también se mueve allí (Android pide confirmarlo una vez).") {
                 cfg.syncSystem = !cfg.syncSystem
                 if (cfg.syncSystem) SystemWallpaper.apply(this)
                 build()

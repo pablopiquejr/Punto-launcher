@@ -148,6 +148,13 @@ class WallpaperMakerActivity : Activity() {
         section("MOVIMIENTO")
         button(if (cfg.animate) "FONDO ANIMADO: SI" else "FONDO ANIMADO: NO") { cfg.animate = !cfg.animate; build() }
 
+        section("EXPORTAR")
+        button("GUARDAR IMAGEN >") { export() }
+        box.addView(DotParagraph(this).apply {
+            dot = dp(1.5f); color = pal.dim; setPadding(0, px(4f), 0, 0)
+            text = "LA GUARDA EN TU GALERIA (CARPETA PUNTO) A LA MEDIDA DE TU PANTALLA Y TE DEJA ENVIARLA PARA USARLA EN OTRO MOVIL, TABLET U ORDENADOR."
+        }, LinearLayout.LayoutParams(-1, -2))
+
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(24f)))
         button("USAR ESTE FONDO >", accent = true, big = true) {
             cfg.wallpaper = currentId()
@@ -183,6 +190,62 @@ class WallpaperMakerActivity : Activity() {
             used += w
         }
         flush()
+    }
+
+    /** Pinta el fondo que estás creando a la medida de la pantalla, lo guarda en la galería y abre «Compartir». */
+    private fun export() {
+        if (Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 7); return
+        }
+        val id = currentId()
+        Toast.makeText(this, "Guardando la imagen…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val uri = try { saveImage(this, id) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (uri == null) { Toast.makeText(this, "No he podido guardar la imagen", Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                Toast.makeText(this, "Guardada en la galería, carpeta Punto", Toast.LENGTH_LONG).show()
+                val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try { startActivity(Intent.createChooser(send, "Enviar fondo")) } catch (_: Exception) { }
+            }
+        }.start()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        @Suppress("DEPRECATION") super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) export()
+    }
+
+    companion object {
+        /** PNG del fondo [id] con los mismos puntos que en la pantalla de inicio, en Imágenes/Punto. */
+        fun saveImage(ctx: Context, id: String): android.net.Uri? {
+            val dm = ctx.resources.displayMetrics
+            val (w, h) = SystemWallpaper.screenSize(ctx).let { (a, b) ->
+                if (a > 0 && b > 0) a to b else minOf(dm.widthPixels, dm.heightPixels) to maxOf(dm.widthPixels, dm.heightPixels) }
+            val bmp = WallpaperDrawable(Wallpapers.byId(id), MainActivity.GRID_DP * ctx.resources.displayMetrics.density).render(w, h, 0f)
+            val name = "punto_" + id.replace('/', '_').replace('+', '_') + ".png"
+            val cr = ctx.contentResolver
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Punto")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                } else {
+                    val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "Punto")
+                    dir.mkdirs()
+                    @Suppress("DEPRECATION") put(MediaStore.Images.Media.DATA, java.io.File(dir, name).absolutePath)
+                }
+            }
+            val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            try {
+                cr.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } ?: throw java.io.IOException()
+            } catch (e: Exception) { cr.delete(uri, null, null); throw e }
+            if (Build.VERSION.SDK_INT >= 29) cr.update(uri, android.content.ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            return uri
+        }
     }
 
     private fun pickPhoto() {
