@@ -269,11 +269,11 @@ class BlockerSettingsActivity : Activity() {
             .setItems(opts) { _, w ->
                 if (w == 0) {
                     if (!Updater.canInstall(this)) {
-                        android.widget.Toast.makeText(this, "Permite a Punto instalar apps, vuelve y pulsa otra vez", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(this, I18n.tr("Permite a Punto instalar apps, vuelve y pulsa otra vez"), android.widget.Toast.LENGTH_LONG).show()
                         Updater.openInstallPermission(this)
                     } else Updater.check(this, manual = true, force = true)
                 } else {
-                    android.widget.Toast.makeText(this, "Toca ⋮ arriba a la derecha › «Permitir ajustes restringidos». Luego vuelve y activa los permisos.",
+                    android.widget.Toast.makeText(this, I18n.tr("Toca ⋮ arriba a la derecha › «Permitir ajustes restringidos». Luego vuelve y activa los permisos."),
                         android.widget.Toast.LENGTH_LONG).show()
                     open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 }

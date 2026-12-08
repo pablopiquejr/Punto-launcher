@@ -161,7 +161,7 @@ class WallpaperMakerActivity : Activity() {
         button("USAR ESTE FONDO >", accent = true, big = true) {
             cfg.wallpaper = currentId()
             if (cfg.syncSystem) SystemWallpaper.apply(this)
-            Toast.makeText(this, "Fondo puesto", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, I18n.tr("Fondo puesto"), Toast.LENGTH_SHORT).show()
             finish()
         }
     }
@@ -199,7 +199,7 @@ class WallpaperMakerActivity : Activity() {
     private var pendingGif = false
 
     private fun export(gif: Boolean) {
-        if (busy) { Toast.makeText(this, "Espera, aún lo estoy guardando", Toast.LENGTH_SHORT).show(); return }
+        if (busy) { Toast.makeText(this, I18n.tr("Espera, aún lo estoy guardando"), Toast.LENGTH_SHORT).show(); return }
         if (Build.VERSION.SDK_INT < 29 &&
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             pendingGif = gif
@@ -207,13 +207,13 @@ class WallpaperMakerActivity : Activity() {
         }
         val id = currentId()
         busy = true
-        Toast.makeText(this, if (gif) "Creando el GIF… tarda unos segundos" else "Guardando la imagen…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, I18n.tr(if (gif) "Creando el GIF… tarda unos segundos" else "Guardando la imagen…"), Toast.LENGTH_SHORT).show()
         Thread {
             val uri = try { if (gif) saveGif(this, id) else saveImage(this, id) } catch (_: Throwable) { null }
             runOnUiThread {
                 busy = false
-                if (uri == null) { Toast.makeText(this, "No he podido guardarlo", Toast.LENGTH_LONG).show(); return@runOnUiThread }
-                Toast.makeText(this, "Guardado en la galería, carpeta Punto", Toast.LENGTH_LONG).show()
+                if (uri == null) { Toast.makeText(this, I18n.tr("No he podido guardarlo"), Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                Toast.makeText(this, I18n.tr("Guardado en la galería, carpeta Punto"), Toast.LENGTH_LONG).show()
                 val send = Intent(Intent.ACTION_SEND).setType(if (gif) "image/gif" else "image/png").putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 try { startActivity(Intent.createChooser(send, "Enviar fondo")) } catch (_: Exception) { }
@@ -279,7 +279,7 @@ class WallpaperMakerActivity : Activity() {
         else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
         @Suppress("DEPRECATION")
         try { startActivityForResult(i, 5) } catch (_: Exception) {
-            Toast.makeText(this, "No encuentro un selector de fotos", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, I18n.tr("No encuentro un selector de fotos"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -288,11 +288,11 @@ class WallpaperMakerActivity : Activity() {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (requestCode != 5 || resultCode != RESULT_OK) return
-        Toast.makeText(this, "Pasando la foto a puntos…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, I18n.tr("Pasando la foto a puntos…"), Toast.LENGTH_SHORT).show()
         Thread {
             val n = try { Generator.importPhoto(this, uri) } catch (e: Exception) { null }
             runOnUiThread {
-                if (n == null) Toast.makeText(this, "No he podido leer esa foto", Toast.LENGTH_LONG).show()
+                if (n == null) Toast.makeText(this, I18n.tr("No he podido leer esa foto"), Toast.LENGTH_LONG).show()
                 else { photo = n; invert = Wallpapers.palettes.firstOrNull { it.id == palette }?.isLight == true; build() }
             }
         }.start()

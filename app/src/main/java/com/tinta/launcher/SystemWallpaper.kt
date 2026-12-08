@@ -26,7 +26,7 @@ object SystemWallpaper {
         val app = ctx.applicationContext
         if (isLive(app)) {
             // el servicio ya escucha el cambio de fondo; si se apagó la animación, se queda quieto él solo
-            if (!quiet) Toast.makeText(app, "Fondo puesto también en el sistema", Toast.LENGTH_SHORT).show()
+            if (!quiet) Toast.makeText(app, I18n.tr("Fondo puesto también en el sistema"), Toast.LENGTH_SHORT).show()
             return
         }
         if (Config(app).animate && ctx is android.app.Activity) {
@@ -34,7 +34,7 @@ object SystemWallpaper {
                 .putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, live(app))
             try {
                 ctx.startActivity(i)
-                Toast.makeText(app, "Pulsa «Establecer fondo» (inicio y bloqueo) para tenerlo animado", Toast.LENGTH_LONG).show()
+                Toast.makeText(app, I18n.tr("Pulsa «Establecer fondo» (inicio y bloqueo) para tenerlo animado"), Toast.LENGTH_LONG).show()
                 return
             } catch (_: Exception) { } // sin selector de fondos animados: imagen fija
         }
@@ -49,7 +49,7 @@ object SystemWallpaper {
                 true
             } catch (_: Exception) { false }
             if (!quiet || !ok) Handler(Looper.getMainLooper()).post {
-                Toast.makeText(app, if (ok) "Fondo aplicado también al sistema" else "No se pudo cambiar el fondo del sistema",
+                Toast.makeText(app, I18n.tr(if (ok) "Fondo aplicado también al sistema" else "No se pudo cambiar el fondo del sistema"),
                     Toast.LENGTH_SHORT).show()
             }
         }.start()

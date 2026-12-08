@@ -84,6 +84,10 @@ class Config(ctx: Context) {
     var autoOpen: Boolean
         get() = p.getBoolean("autoOpen", true)
         set(v) = edit { putBoolean("autoOpen", v) }
+    /** Idioma de Punto: "es" o "en" (por defecto, el del móvil). */
+    var lang: String
+        get() = p.getString("lang", null) ?: I18n.systemDefault()
+        set(v) = edit { putString("lang", v) }
     var animate: Boolean
         get() = p.getBoolean("anim", true)
         set(v) = edit { putBoolean("anim", v) }

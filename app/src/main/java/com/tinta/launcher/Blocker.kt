@@ -412,8 +412,8 @@ class BlockerService : Service() {
         @Suppress("DEPRECATION")
         val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
         return nb.setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Todas: ${fmtMin(b.usedMin)} de ${fmtMin(b.limitMin)}" + if (left > 0) " · quedan ${fmtMin(left)}" else " · límite pasado")
-            .setContentText(appLine() ?: "Ninguna app usada todavía hoy")
+            .setContentTitle(I18n.tr("Todas: ${fmtMin(b.usedMin)} de ${fmtMin(b.limitMin)}" + if (left > 0) " · quedan ${fmtMin(left)}" else " · límite pasado"))
+            .setContentText(I18n.tr(appLine() ?: "Ninguna app usada todavía hoy"))
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pi).setShowWhen(false)
             .build()
     }

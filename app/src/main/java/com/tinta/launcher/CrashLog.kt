@@ -21,6 +21,7 @@ class PuntoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Generator.dir = filesDir
+        I18n.init(this)
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { CrashLog.save(this, e) } catch (_: Throwable) { }
@@ -61,7 +62,7 @@ class CrashActivity : Activity() {
             this.text = "Copiar error"
             setOnClickListener {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Error de Punto", text))
-                android.widget.Toast.makeText(this@CrashActivity, "Copiado", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this@CrashActivity, I18n.tr("Copiado"), android.widget.Toast.LENGTH_SHORT).show()
             }
         })
         row.addView(Button(this).apply {

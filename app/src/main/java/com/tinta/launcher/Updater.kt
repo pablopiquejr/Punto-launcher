@@ -110,8 +110,8 @@ object Updater {
             val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(app, CH)
                 else @Suppress("DEPRECATION") android.app.Notification.Builder(app)
             nm.notify(2, b.setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Nueva versión de Punto: $name")
-                .setContentText("Toca para actualizar")
+                .setContentTitle(I18n.tr("Nueva versión de Punto: $name"))
+                .setContentText(I18n.tr("Toca para actualizar"))
                 .setContentIntent(open).setAutoCancel(true).build())
         } catch (_: Exception) { }
     }
@@ -125,7 +125,7 @@ object Updater {
     fun check(ctx: Context, manual: Boolean, force: Boolean = false, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         val main = Handler(Looper.getMainLooper())
-        fun say(s: String) { if (manual) main.post { Toast.makeText(app, s, Toast.LENGTH_LONG).show() } }
+        fun say(s: String) { if (manual) main.post { Toast.makeText(app, I18n.tr(s), Toast.LENGTH_LONG).show() } }
         val repo = repo(app)
         if (repo.isEmpty() || !repo.contains('/')) { say("Escribe primero el repositorio (usuario/repositorio)"); done?.invoke(); return }
         if (!canInstall(app)) {
@@ -213,7 +213,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "error"
                 ctx.getSharedPreferences("tinta_update", Context.MODE_PRIVATE).edit()
                     .putString("status", "NO SE INSTALO · ${msg.take(30).uppercase()}").apply()
-                Toast.makeText(ctx, "No se pudo instalar la actualización: $msg", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, I18n.tr("No se pudo instalar la actualización: $msg"), Toast.LENGTH_LONG).show()
             }
         }
     }

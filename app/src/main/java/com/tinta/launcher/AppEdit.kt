@@ -8,7 +8,7 @@ import android.widget.FrameLayout
 /** Renombrar una app y ponerle etiquetas para encontrarla mejor en el buscador. */
 object AppEdit {
     private fun field(a: Activity, text: String, hint: String) = EditText(a).apply {
-        setText(text); this.hint = hint; setSingleLine()
+        setText(text); this.hint = I18n.tr(hint); setSingleLine()
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         setSelection(text.length)
     }

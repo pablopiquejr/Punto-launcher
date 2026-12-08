@@ -86,6 +86,11 @@ class SettingsActivity : Activity() {
         // si GitHub tiene una versión nueva, se ve nada más entrar
         if (page == null && Updater.available(this) > 0) updateRow()
 
+        // idioma: siempre en los dos idiomas, para encontrarlo aunque no entiendas el que está puesto
+        if (page == null) row("IDIOMA · LANGUAGE", if (I18n.en) "ENGLISH" else "ESPAÑOL") {
+            I18n.set(this, if (I18n.en) "es" else "en"); build()
+        }
+
         val isDefault = HomeRole.isDefault(this)
         if (page == null)
         row("LAUNCHER PREDETERMINADO", if (isDefault) "SI" else "NO · ACTIVAR", accent = !isDefault,
@@ -210,7 +215,7 @@ class SettingsActivity : Activity() {
             }
             if (cfg.kbSuggest) row("OLVIDAR PALABRAS", "BORRAR", info = "Borra las palabras que el teclado ha aprendido de lo que escribes.") {
                 Predictor.forget(java.io.File(filesDir, "teclado.txt"))
-                android.widget.Toast.makeText(this, "Palabras aprendidas borradas", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, I18n.tr("Palabras aprendidas borradas"), android.widget.Toast.LENGTH_SHORT).show()
             }
 
         }
@@ -369,7 +374,7 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 2 && !WeatherRepo.hasPermission(this)) {
-            android.widget.Toast.makeText(this, "Sin ubicación no puedo saber el tiempo de tu zona", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, I18n.tr("Sin ubicación no puedo saber el tiempo de tu zona"), android.widget.Toast.LENGTH_LONG).show()
         }
         build()
     }
@@ -439,14 +444,14 @@ object Keyboard {
                 if (enabled.split(':').none { it.substringBefore(';') == id })
                     android.provider.Settings.Secure.putString(cr, S, if (enabled.isEmpty()) id else "$enabled:$id")
                 android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD, id)
-                android.widget.Toast.makeText(a, "Teclado de puntos activado en todo el móvil", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(a, I18n.tr("Teclado de puntos activado en todo el móvil"), android.widget.Toast.LENGTH_SHORT).show()
                 return
             } catch (_: Exception) { }
         }
         when (state(a)) {
             0 -> {
                 Config(a).keyboardPending = true
-                android.widget.Toast.makeText(a, "Activa «Punto · teclado» y vuelve atrás", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(a, I18n.tr("Activa «Punto · teclado» y vuelve atrás"), android.widget.Toast.LENGTH_LONG).show()
                 try { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) } catch (_: Exception) { }
             }
             else -> imm(a)?.showInputMethodPicker()

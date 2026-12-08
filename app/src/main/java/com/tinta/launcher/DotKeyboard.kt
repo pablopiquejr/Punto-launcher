@@ -32,7 +32,7 @@ class DotKeyboardService : InputMethodService() {
     /** Solo para pruebas: escribir en este campo en vez de en el de la app. */
     internal var icForTest: android.view.inputmethod.InputConnection? = null
     private fun ic() = icForTest ?: currentInputConnection
-    private val predictor by lazy { Predictor(java.io.File(filesDir, "teclado.txt")) }
+    private val predictor by lazy { Predictor(java.io.File(filesDir, "teclado.txt"), spanish = !I18n.en) }
     private val handler = Handler(Looper.getMainLooper())
 
     // ---- corrector ortográfico del sistema (el de Google si está activado): correcciones de cada palabra

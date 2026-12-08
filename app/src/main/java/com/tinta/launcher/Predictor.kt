@@ -9,7 +9,8 @@ import java.text.Normalizer
  *  - las palabras que escribes tú y qué palabra sueles poner detrás de cada una (se guarda solo en el móvil),
  *  - y, si el móvil tiene corrector ortográfico (p. ej. el de Google), sus correcciones (las pasa el teclado).
  */
-class Predictor(private val file: File?) {
+/** [spanish]: usar el diccionario base en español (con Punto en inglés solo cuenta lo aprendido y el corrector del sistema). */
+class Predictor(private val file: File?, spanish: Boolean = true) {
     /** Correcciones del corrector del sistema para una palabra. */
     class Spell(val inDictionary: Boolean, val typo: Boolean, val suggestions: List<String>, val recommended: Boolean = false)
 
@@ -24,7 +25,7 @@ class Predictor(private val file: File?) {
     private val byFold = HashMap<String, MutableList<String>>()
 
     init {
-        BASE.split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { i, w ->
+        if (spanish) BASE.split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { i, w ->
             if (w !in rank) { rank[w] = i; byFold.getOrPut(fold(w)) { ArrayList() } += w }
         }
     }

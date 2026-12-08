@@ -248,7 +248,7 @@ class LifeActivity : Activity() {
     private fun placed() { figBtn.text = "+ " + Life.figures[figIdx].first }
 
     private fun play() {
-        if (board.cells.none { it }) { Toast.makeText(this, "Enciende alguna casilla primero", Toast.LENGTH_SHORT).show(); return }
+        if (board.cells.none { it }) { Toast.makeText(this, I18n.tr("Enciende alguna casilla primero"), Toast.LENGTH_SHORT).show(); return }
         sim = Life.Sim(Life.Seed(board.cols, board.rows, board.cells.copyOf()))
         playBtn.text = "PARAR"
         handler.postDelayed(tick, (Life.STEP * 1000).toLong())
@@ -264,12 +264,12 @@ class LifeActivity : Activity() {
 
     private fun use() {
         stop(); board.commit()
-        if (board.cells.none { it }) { Toast.makeText(this, "Enciende alguna casilla primero", Toast.LENGTH_SHORT).show(); return }
+        if (board.cells.none { it }) { Toast.makeText(this, I18n.tr("Enciende alguna casilla primero"), Toast.LENGTH_SHORT).show(); return }
         val n = Life.save(this, Life.Seed(board.cols, board.rows, board.cells.copyOf()))
         cfg.wallpaper = "${cfg.wallpaper.substringBefore('/')}/vida-$n"
         cfg.animate = true // la gracia es verlo moverse
         if (cfg.syncSystem) SystemWallpaper.apply(this)
-        Toast.makeText(this, "Juego de la vida puesto de fondo", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, I18n.tr("Juego de la vida puesto de fondo"), Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -349,7 +349,7 @@ class LifeActivity : Activity() {
             val r = Random(System.nanoTime())
             val maxY = maxOf(1, (rows * 0.62f).toInt() - fh)
             val spot = nearestFree(fig, r.nextInt(0, maxOf(1, cols - fw)), r.nextInt(0, maxY))
-            if (spot == null) { Toast.makeText(context, "No queda sitio libre para la figura", Toast.LENGTH_SHORT).show(); return false }
+            if (spot == null) { Toast.makeText(context, I18n.tr("No queda sitio libre para la figura"), Toast.LENGTH_SHORT).show(); return false }
             placing = fig; px0 = spot.first; py0 = spot.second; placeOk = true
             invalidate(); return true
         }
@@ -358,7 +358,7 @@ class LifeActivity : Activity() {
         fun commit() {
             val fig = placing ?: return
             val spot = nearestFree(fig, px0, py0)
-            if (spot == null) Toast.makeText(context, "No queda sitio libre para la figura", Toast.LENGTH_SHORT).show()
+            if (spot == null) Toast.makeText(context, I18n.tr("No queda sitio libre para la figura"), Toast.LENGTH_SHORT).show()
             else for ((x, y) in fig) cells[(spot.second + y) * cols + spot.first + x] = true
             placing = null; placed(); invalidate()
         }

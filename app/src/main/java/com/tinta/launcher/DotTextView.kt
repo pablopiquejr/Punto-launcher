@@ -134,8 +134,10 @@ class DotTextView(ctx: Context) : View(ctx) {
         if (!isVisible) LedGrid.setMask(this, emptySet())
     }
 
+    /** Texto tal cual, sin traducir (lo que escribe el usuario en el buscador). */
+    var raw = false
     var text: String = ""
-        set(v) { field = v; requestLayout(); invalidate() }
+        set(v) { field = if (raw) v else I18n.tr(v); requestLayout(); invalidate() }
     var dot: Float = 6f
         set(v) { field = v; requestLayout(); invalidate() }
     var color: Int = 0xFFFFFFFF.toInt()
@@ -363,7 +365,7 @@ class BulbGlyph(ctx: android.content.Context, private val rows: List<String>, co
 /** Párrafo en tipografía de puntos que se parte en varias líneas por palabras (p. ej. explicaciones de ajustes). */
 class DotParagraph(ctx: android.content.Context) : android.view.View(ctx) {
     var text: String = ""
-        set(v) { field = v; requestLayout(); invalidate() }
+        set(v) { field = I18n.tr(v); requestLayout(); invalidate() }
     var dot = 1.5f * ctx.resources.displayMetrics.density
         set(v) { field = v; requestLayout(); invalidate() }
     var color = 0xFF6E6E6E.toInt()

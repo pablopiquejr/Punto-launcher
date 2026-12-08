@@ -260,7 +260,7 @@ class MainActivity : Activity() {
         }
         // flecha con puntos gruesos, como los de ajustes (media cuadrícula entre punto y punto)
         val prompt = BulbGlyph(this, listOf("#.", ".#", "#."), pal.accent, stepFrac = 1f, rFrac = 0.36f).apply { setPadding(0, px(4f), px(12f), px(4f)) }
-        query = dots(4f).apply { align = 0; radius = 0.46f; cursorBig = true; setPadding(0, px(16f), 0, px(16f)) /* hueco para el cursor de 2×3 bombillas */ }
+        query = dots(4f).apply { raw = true; align = 0; radius = 0.46f; cursorBig = true; setPadding(0, px(16f), 0, px(16f)) /* hueco para el cursor de 2×3 bombillas */ }
         val more = BulbDots(this, 3, pal.accent).apply {
             setPadding(px(24f), px(10f), 0, px(10f))
             contentDescription = "Ajustes"
@@ -617,8 +617,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private val dayNames = arrayOf("DOM", "LUN", "MAR", "MIE", "JUE", "VIE", "SAB")
-    private val monthNames = arrayOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+    private val dayNames get() = if (I18n.en) arrayOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        else arrayOf("DOM", "LUN", "MAR", "MIE", "JUE", "VIE", "SAB")
+    private val monthNames get() = if (I18n.en) arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+        else arrayOf("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
 
     private fun updateClock() {
         val c = Calendar.getInstance()
@@ -864,7 +866,7 @@ class MainActivity : Activity() {
     private fun isKeyboardOpen(): Boolean = keyboardOpenForTest ?: (
         Build.VERSION.SDK_INT >= 30 && root.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true)
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = Toast.makeText(this, I18n.tr(s), Toast.LENGTH_SHORT).show()
 
     @SuppressLint("WrongConstant")
     private fun expandNotifications() {
@@ -901,9 +903,27 @@ object SystemBars {
 }
 
 object Dialogs {
-    fun builder(a: Activity, light: Boolean) = AlertDialog.Builder(
+    fun builder(a: Activity, light: Boolean): AlertDialog.Builder = TrBuilder(
         a, if (light) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert else android.R.style.Theme_DeviceDefault_Dialog_Alert
     )
+
+    /** Diálogo que traduce título, mensaje, opciones y botones al idioma de Punto. */
+    private class TrBuilder(a: Activity, theme: Int) : AlertDialog.Builder(a, theme) {
+        private fun tr(c: CharSequence?) = I18n.tr(c)
+        private fun trAll(items: Array<out CharSequence>?) = items?.map { I18n.tr(it) ?: "" }?.toTypedArray()
+        override fun setTitle(title: CharSequence?): AlertDialog.Builder = super.setTitle(tr(title))
+        override fun setMessage(message: CharSequence?): AlertDialog.Builder = super.setMessage(tr(message))
+        override fun setItems(items: Array<out CharSequence>?, listener: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder =
+            super.setItems(trAll(items), listener)
+        override fun setSingleChoiceItems(items: Array<out CharSequence>?, checkedItem: Int, listener: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder =
+            super.setSingleChoiceItems(trAll(items), checkedItem, listener)
+        override fun setPositiveButton(text: CharSequence?, listener: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder =
+            super.setPositiveButton(tr(text), listener)
+        override fun setNegativeButton(text: CharSequence?, listener: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder =
+            super.setNegativeButton(tr(text), listener)
+        override fun setNeutralButton(text: CharSequence?, listener: android.content.DialogInterface.OnClickListener?): AlertDialog.Builder =
+            super.setNeutralButton(tr(text), listener)
+    }
 }
 
 /** Salida de emergencia: abrir otro launcher instalado o cambiar el predeterminado. */

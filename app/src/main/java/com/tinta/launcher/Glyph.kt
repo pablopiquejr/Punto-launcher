@@ -130,6 +130,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     private var result = 0
     private var prev = 0
     private var label = ""
+        set(v) { field = I18n.tr(v) }
     private var swStart = 0L; private var swAcc = 0L; private var swRun = false
     private var bottleFrom = 0f; private var bottleTo = 0f
     private var gx = 0f; private var gy = 0f

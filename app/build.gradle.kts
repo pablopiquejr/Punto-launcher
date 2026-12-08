@@ -11,8 +11,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 67
-        versionName = System.getenv("VERSION_NAME") ?: "7.62"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 68
+        versionName = System.getenv("VERSION_NAME") ?: "7.63"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "pablopiquejr/Punto-launcher"}\"")
     }
@@ -43,6 +43,8 @@ android {
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
+// las pruebas van en español salvo las que eligen inglés (el idioma por defecto sigue al del móvil)
+tasks.withType<Test>().configureEach { systemProperty("punto.lang", "es") }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")

@@ -1,7 +1,13 @@
-67
-7.62
+68
+7.63
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.63
+- Idioma: Punto en espanol o en ingles. Ajustes > Idioma · Language (arriba del todo, escrito en los dos idiomas para encontrarlo siempre)
+- Por defecto sigue el idioma del movil; el cambio se ve al momento en todas las pantallas
+- Se traducen inicio, ajustes, bienestar, retos, creador de fondos, juego de la vida, juguetes, avisos, menus y notificaciones; la fecha sale en ingles (MON 08 DEC)
+- Con Punto en ingles el teclado no usa el diccionario espanol: corrige con el corrector del sistema y lo que aprende de ti
 
 7.62
 - Crear fondo > Exportar > Guardar GIF animado: 6 segundos del fondo en movimiento que se repiten, con los mismos puntos que en el movil
