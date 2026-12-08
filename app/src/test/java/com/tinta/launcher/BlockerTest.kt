@@ -56,6 +56,32 @@ class BlockerTest {
         assertFalse(b.limitReached)
     }
 
+    @Test fun seSumaElUsoAunqueCierresLaApp() {
+        val b = Blocker(ctx).apply { enabled = true; intervalMin = 15; limitMin = 300 }
+        val svc = Robolectric.buildService(BlockerService::class.java).create().get()
+        val cls = BlockerService::class.java
+        val step = cls.getDeclaredMethod("step").apply { isAccessible = true }
+        val lastTick = cls.getDeclaredField("lastTick").apply { isAccessible = true }
+        val lastLaunch = cls.getDeclaredField("lastLaunch").apply { isAccessible = true }
+        val usm = shadowOf(ctx.getSystemService(UsageStatsManager::class.java))
+        @Suppress("DEPRECATION") val fgEv = UsageEvents.Event.MOVE_TO_FOREGROUND
+        fun minutes(m: Int) = repeat(m * 12) {
+            lastTick.setLong(svc, System.currentTimeMillis() - 5000); lastLaunch.setLong(svc, 0L)
+            step.invoke(svc)
+        }
+        usm.addEvent(yt, System.currentTimeMillis() - 1000, fgEv)
+        minutes(10)
+        assertFalse(b.isLocked(yt))
+        // YouTube estuvo cerrada media hora (antes esto ponía la cuenta a cero)
+        ctx.getSharedPreferences("tinta_block", 0).edit().putLong("seen_$yt", System.currentTimeMillis() - 30 * 60_000L).commit()
+        minutes(4)
+        assertFalse("14 min aún no", b.isLocked(yt))
+        minutes(1)
+        assertTrue("10 + 5 = 15 min de uso: reto", b.isLocked(yt))
+        b.unlock(yt)
+        assertEquals("tras el reto vuelve a contar desde cero", 0L, b.session(yt))
+    }
+
     @Test fun miniReproductorCuenta() {
         val b = Blocker(ctx).apply { enabled = true; intervalMin = 15; limitMin = 300 }
         val svc = Robolectric.buildService(BlockerService::class.java).create().get()

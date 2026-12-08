@@ -26,7 +26,7 @@ import java.time.LocalDate
 /**
  * Bloqueador por tiempo.
  * - Todas las apps cuentan, salvo las liberadas (liberar una cuesta 3 problemas) y las imprescindibles.
- * - Cada [intervalMin] minutos seguidos en una app → 3 problemas para seguir.
+ * - Cada [intervalMin] minutos de uso de una app (sumando todos los ratos del día, aunque la cierres) → 3 problemas.
  * - Límite diario ([limitMin]) = suma de todas las apps. Al pasarlo no se cierra nada: cada vez que se
  *   enciende la pantalla, la primera app pide 3 problemas sencillos (cuentas de dos cifras o mate en 1).
  * - Temporizadores especiales por app: al acabarse, solo esa app queda cerrada hasta mañana.
@@ -105,7 +105,14 @@ class Blocker(ctx: Context) {
             if (base < limitMin * 60_000L) e.putBoolean("needPhone", true)
             e.putString("exceededDay", d)
         }
-        e.putLong("s_$pkg", session(pkg) + ms).putLong("seen_$pkg", now)
+        // uso acumulado de la app desde su último reto: los ratos sueltos se suman; vuelve a cero al resolver
+        // el reto y cada día nuevo
+        if (p.getString("sday", "") != d) {
+            p.all.keys.filter { it.startsWith("s_") }.forEach { e.remove(it) }
+            e.putString("sday", d)
+            e.putLong("s_$pkg", ms)
+        } else e.putLong("s_$pkg", session(pkg) + ms)
+        e.putLong("seen_$pkg", now)
         e.apply()
         addAppUsage(pkg, ms) // uso de hoy de cada app (para su temporizador y para la notificación)
     }
@@ -113,8 +120,8 @@ class Blocker(ctx: Context) {
     /** ¿Tiene que estar el servicio en marcha? */
     val active get() = enabled
 
-    // ---- sesión por app ----
-    fun session(pkg: String) = p.getLong("s_$pkg", 0L)
+    // ---- uso acumulado por app desde el último reto (de hoy) ----
+    fun session(pkg: String) = if (p.getString("sday", "") == today()) p.getLong("s_$pkg", 0L) else 0L
     fun lastSeen(pkg: String) = p.getLong("seen_$pkg", 0L)
     fun resetSession(pkg: String, now: Long = System.currentTimeMillis()) =
         p.edit().putLong("s_$pkg", 0L).putLong("seen_$pkg", now).apply()
@@ -313,9 +320,6 @@ class BlockerService : Service() {
             if (b.appLimitReached(pkg)) launch { ChallengeActivity.appLimit(this, pkg) }
             updateNotification(); return
         }
-
-        // tras más de 5 min fuera, la sesión empieza de cero (salvo que haya un reto pendiente)
-        if (!b.isLocked(pkg) && now - b.lastSeen(pkg) > 5 * 60_000L + 5000) b.resetSession(pkg, now)
 
         when {
             b.isLocked(pkg) -> launch { ChallengeActivity.unlock(this, pkg, null) }

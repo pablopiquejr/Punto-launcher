@@ -1,7 +1,12 @@
-68
-7.63
+69
+7.64
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.64
+- Bienestar > Pausa cada X min: ahora cuenta el uso acumulado de cada app en el dia, sumando todos los ratos aunque la cierres (antes eran minutos seguidos y se ponia a cero tras 5 min fuera)
+- Al llegar a X min de uso de esa app salen los 3 problemas; al resolverlos vuelve a contar desde cero
+- Cada dia nuevo los contadores empiezan de cero
 
 7.63
 - Idioma: Punto en espanol o en ingles. Ajustes > Idioma · Language (arriba del todo, escrito en los dos idiomas para encontrarlo siempre)

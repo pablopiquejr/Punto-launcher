@@ -94,12 +94,15 @@ class BlockerSettingsActivity : Activity() {
             "la primera app que abras pide 3 problemas sencillos (cuentas de dos cifras o mate en 1).")
         row("PAUSA CADA", "${b.intervalMin} MIN") {
             val opts = listOf(5, 10, 15, 20, 30, 45, 60)
-            pick("Pausa con problemas cada…", opts.map { "$it min seguidos" }, opts.indexOf(b.intervalMin)) { i ->
+            pick("Pausa con problemas cada…", opts.map { "$it min de uso" }, opts.indexOf(b.intervalMin)) { i ->
                 val v = opts[i]
                 if (v <= b.intervalMin) b.intervalMin = v
                 else require(3, "PAUSA CADA $v MIN") { b.intervalMin = v }
             }
         }
+        para("Cuenta el uso de cada app sumando todos los ratos del día, aunque la cierres y vuelvas más tarde. " +
+            "Al llegar a ${b.intervalMin} min de uso pide 3 problemas, y al resolverlos vuelve a contar desde cero. " +
+            "Cada día empieza de cero.")
         row("PROBLEMAS", listOf("MIXTO", "MATEMATICAS", "AJEDREZ · MATE EN 2")[b.problemKind]) {
             pick("Tipo de problemas", listOf("Mixto", "Matemáticas", "Ajedrez (mate en 2)"), b.problemKind) { b.problemKind = it }
         }

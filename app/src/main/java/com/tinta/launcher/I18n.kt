@@ -192,7 +192,8 @@ Suma el tiempo de todas las apps (menos las libres). Al pasarlo no se cierra nad
 PAUSA CADA => BREAK EVERY
 PAUSA CADA * MIN => BREAK EVERY * MIN
 Pausa con problemas cada… => Problem break every…
-* min seguidos => * min in a row
+* min de uso => * min of use
+Cuenta el uso de cada app sumando todos los ratos del día, aunque la cierres y vuelvas más tarde. Al llegar a * min de uso pide 3 problemas, y al resolverlos vuelve a contar desde cero. Cada día empieza de cero. => Counts each app's use by adding up all its moments during the day, even if you close it and come back later. When it reaches * min of use it asks for 3 problems, and once solved it starts counting from zero again. Every day starts from zero.
 PROBLEMAS => PROBLEMS
 MIXTO => MIXED
 Mixto => Mixed
