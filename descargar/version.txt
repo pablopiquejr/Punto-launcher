@@ -1,7 +1,11 @@
-66
-7.61
+67
+7.62
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.62
+- Crear fondo > Exportar > Guardar GIF animado: 6 segundos del fondo en movimiento que se repiten, con los mismos puntos que en el movil
+- Se guarda en la galeria (carpeta Punto) y se abre Compartir para mandarlo a otro dispositivo
 
 7.61
 - Crear fondo > Exportar > Guardar imagen: guarda el fondo en la galeria (carpeta Punto) a la medida de tu pantalla y abre Compartir para mandarlo a otro movil, tablet u ordenador
