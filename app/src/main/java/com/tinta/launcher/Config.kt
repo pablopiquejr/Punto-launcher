@@ -92,6 +92,14 @@ class Config(ctx: Context) {
     var weather: Boolean
         get() = p.getBoolean("weather", false)
         set(v) = edit { putBoolean("weather", v) }
+    /** Teclado de puntos: barra de sugerencias encima de las teclas. */
+    var kbSuggest: Boolean
+        get() = p.getBoolean("kbSuggest", true)
+        set(v) = edit { putBoolean("kbSuggest", v) }
+    /** Teclado de puntos: corregir la palabra al pulsar espacio (y poner tildes que faltan). */
+    var kbAutocorrect: Boolean
+        get() = p.getBoolean("kbAutocorrect", true)
+        set(v) = edit { putBoolean("kbAutocorrect", v) }
     /** Vacío = la app del tiempo del móvil, la que se encuentre */
     var weatherApp: String
         get() = p.getString("weatherApp", "")!!

@@ -1,0 +1,135 @@
+package com.tinta.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class PredictorTest {
+    private fun p(f: File? = null) = Predictor(f)
+
+    @Test fun poneTildesQueFaltan() {
+        val p = p()
+        assertEquals("canción", p.autocorrect("cancion", null))
+        assertEquals("también", p.autocorrect("tambien", null))
+        assertEquals("mañana", p.autocorrect("manana", null))
+        assertEquals("teléfono", p.autocorrect("telefono", null))
+    }
+
+    @Test fun noTocaPalabrasQueExistenConYSinTilde() {
+        val p = p()
+        for (w in listOf("esta", "como", "que", "paso", "el", "tu", "si", "mas", "solo", "ano", "hola", "Hola", "llego"))
+            assertNull(w, p.autocorrect(w, null))
+        assertNull("siglas", p.autocorrect("ONU", null))
+    }
+
+    @Test fun usaElCorrectorDelSistema() {
+        val p = p()
+        assertEquals("hola", p.autocorrect("holq", Predictor.Spell(false, true, listOf("hola", "hoja"))))
+        assertNull("si el corrector dice que existe, se deja", p.autocorrect("whatsapear", Predictor.Spell(true, false, emptyList())))
+        assertNull("sugerencia demasiado distinta", p.autocorrect("xyzzy", Predictor.Spell(false, true, listOf("casa"))))
+    }
+
+    @Test fun sinCorrectorSoloErroresDeUnaLetra() {
+        val p = p()
+        assertEquals("gracias", p.autocorrect("graciad", null))
+        assertEquals("gracias", p.autocorrect("garcias", null)) // dos letras cambiadas de sitio
+        assertNull(p.autocorrect("qwerty", null))
+    }
+
+    @Test fun completaYAprende() {
+        val p = p()
+        assertTrue(p.complete("hol").contains("hola"))
+        assertEquals("canción", p.complete("cancion").first()) // la misma con tilde primero
+        repeat(3) { p.learn("quedamos", "hola") }
+        assertEquals("quedamos", p.next("hola").first())
+        assertEquals("quedamos", p.complete("q", "hola").first())
+        // una palabra tuya que escribes a menudo deja de corregirse
+        repeat(2) { p.learn("punto", null) }
+        assertNull(p.autocorrect("punto", null))
+    }
+
+    @Test fun deshacerUnaCorreccionLaRespeta() {
+        val p = p()
+        assertEquals("gracias", p.autocorrect("graciaz", null))
+        p.accept("graciaz")
+        assertNull(p.autocorrect("graciaz", null))
+    }
+
+    @Test fun mayusculas() {
+        assertEquals("Canción", Predictor.matchCase("canción", "Cancion"))
+        assertEquals("CANCIÓN", Predictor.matchCase("canción", "CANCION"))
+        assertEquals("canción", Predictor.matchCase("canción", "cancion"))
+    }
+
+    @Test fun guardaYOlvida() {
+        val f = File.createTempFile("teclado", ".txt")
+        val a = p(f); repeat(3) { a.learn("zorionak", "kaixo") }; a.save()
+        val b = p(f)
+        assertEquals("zorionak", b.next("kaixo").first())
+        Predictor.forget(f)
+        assertTrue(b.next("kaixo").isEmpty())
+        assertTrue(!f.exists())
+    }
+}
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
+class KeyboardSuggestTest {
+    private val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+
+    private fun setup(): Triple<DotKeyboardService, KeyboardView.Listener, android.widget.EditText> {
+        File(ctx.filesDir, "teclado.txt").delete()
+        val svc = org.robolectric.Robolectric.buildService(DotKeyboardService::class.java).create().get()
+        val kv = svc.onCreateInputView() as KeyboardView
+        val et = android.widget.EditText(ctx)
+        val info = android.view.inputmethod.EditorInfo().apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        et.inputType = info.inputType
+        svc.icForTest = et.onCreateInputConnection(info)
+        svc.onStartInputView(info, false)
+        return Triple(svc, kv.listener!!, et)
+    }
+
+    private fun KeyboardView.Listener.type(s: String) = s.forEach { if (it == '\b') backspace() else text(it.toString()) }
+
+    @Test fun corrigeAlPulsarEspacioYSeDeshaceConBorrar() {
+        val (_, l, et) = setup()
+        l.type("la cancion ")
+        assertEquals("la canción ", et.text.toString())
+        l.type("\b")
+        assertEquals("deshace la corrección", "la cancion", et.text.toString())
+        l.type(" ")
+        assertEquals("y ya no la vuelve a corregir", "la cancion ", et.text.toString())
+        l.type("Tambien. ")
+        assertEquals("mantiene la mayúscula y el punto", "la cancion También. ", et.text.toString())
+    }
+
+    @Test fun tocarUnaSugerenciaLaEscribe() {
+        val (svc, l, et) = setup()
+        l.type("hol")
+        val words = DotKeyboardService::class.java.getDeclaredField("slotWords").apply { isAccessible = true }.get(svc) as Array<*>
+        val slot = words.indexOf("hola")
+        assertTrue("hola entre las sugerencias: ${words.toList()}", slot >= 0)
+        l.pick(slot)
+        assertEquals("hola ", et.text.toString())
+    }
+
+    @Test fun nadaEnContrasenas() {
+        File(ctx.filesDir, "teclado.txt").delete()
+        val svc = org.robolectric.Robolectric.buildService(DotKeyboardService::class.java).create().get()
+        val kv = svc.onCreateInputView() as KeyboardView
+        val et = android.widget.EditText(ctx)
+        val info = android.view.inputmethod.EditorInfo().apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        et.inputType = info.inputType
+        svc.icForTest = et.onCreateInputConnection(info)
+        svc.onStartInputView(info, false)
+        kv.listener!!.type("cancion ")
+        assertEquals("cancion ", et.text.toString())
+        assertTrue(!kv.strip)
+    }
+}

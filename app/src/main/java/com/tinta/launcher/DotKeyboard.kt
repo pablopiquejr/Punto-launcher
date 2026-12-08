@@ -29,6 +29,27 @@ import android.view.inputmethod.InputMethodManager
  */
 class DotKeyboardService : InputMethodService() {
     private var view: KeyboardView? = null
+    /** Solo para pruebas: escribir en este campo en vez de en el de la app. */
+    internal var icForTest: android.view.inputmethod.InputConnection? = null
+    private fun ic() = icForTest ?: currentInputConnection
+    private val predictor by lazy { Predictor(java.io.File(filesDir, "teclado.txt")) }
+    private val handler = Handler(Looper.getMainLooper())
+
+    // ---- corrector ortográfico del sistema (el de Google si está activado): correcciones de cada palabra
+    private var spell: android.view.textservice.SpellCheckerSession? = null
+    private val spellCache = LinkedHashMap<String, Predictor.Spell>()
+    private val spellAsked = HashSet<String>()
+
+    // ---- qué se permite en el campo actual
+    private var suggestOn = false
+    private var correctOn = false
+    private var learnOn = false
+
+    // ---- barra de sugerencias: lo que inserta cada hueco; [literal] = hueco con lo que escribiste tal cual
+    private var slotWords = arrayOf("", "", "")
+    private var literal = -1
+    /** Última corrección automática, para deshacerla con borrar: (lo que escribiste, lo que quedó con el separador). */
+    private var lastFix: Pair<String, String>? = null
 
     override fun onCreateInputView(): View = KeyboardView(this).also { kv ->
         view = kv
@@ -39,6 +60,7 @@ class DotKeyboardService : InputMethodService() {
             override fun switchIme() {
                 getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
             }
+            override fun pick(slot: Int) = pickSlot(slot)
         }
     }
 
@@ -52,26 +74,171 @@ class DotKeyboardService : InputMethodService() {
             EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEND -> "↵"
             else -> "↵"
         }
+        // sugerencias solo en texto normal: nada en contraseñas, correos, webs, números ni campos que lo piden
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        val secret = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        val plain = cls == InputType.TYPE_CLASS_TEXT && !secret &&
+            variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS && variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            variation != InputType.TYPE_TEXT_VARIATION_URI && variation != InputType.TYPE_TEXT_VARIATION_FILTER
+        val noSug = (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
+        val cfg = Config(this)
+        suggestOn = plain && !noSug && cfg.kbSuggest
+        correctOn = suggestOn && cfg.kbAutocorrect
+        learnOn = suggestOn && (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+        kv.strip = suggestOn
+        lastFix = null
+        if (suggestOn && spell == null) openSpell()
         updateShift()
+        refresh()
+    }
+
+    override fun onFinishInput() { super.onFinishInput(); predictor.save() }
+    override fun onDestroy() { predictor.save(); spell?.close(); spell = null; super.onDestroy() }
+
+    override fun onUpdateSelection(oss: Int, ose: Int, nss: Int, nse: Int, cs: Int, ce: Int) {
+        super.onUpdateSelection(oss, ose, nss, nse, cs, ce)
+        refresh()
+    }
+
+    private fun openSpell() {
+        try {
+            val tsm = getSystemService(Context.TEXT_SERVICES_MANAGER_SERVICE) as? android.view.textservice.TextServicesManager ?: return
+            spell = tsm.newSpellCheckerSession(null, java.util.Locale("es", "ES"), object : android.view.textservice.SpellCheckerSession.SpellCheckerSessionListener {
+                @Deprecated("Deprecated in Java")
+                override fun onGetSuggestions(results: Array<out android.view.textservice.SuggestionsInfo>?) {}
+                override fun onGetSentenceSuggestions(results: Array<out android.view.textservice.SentenceSuggestionsInfo>?) {
+                    val r = results?.firstOrNull() ?: return
+                    if (r.suggestionsCount == 0) return
+                    val info = r.getSuggestionsInfoAt(0)
+                    val word = pendingSpell.remove(info.cookie) ?: return
+                    val a = info.suggestionsAttributes
+                    val sugs = (0 until maxOf(0, info.suggestionsCount)).map { info.getSuggestionAt(it) }
+                    spellCache[word] = Predictor.Spell(
+                        inDictionary = a and android.view.textservice.SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0,
+                        typo = a and android.view.textservice.SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0,
+                        suggestions = sugs)
+                    if (spellCache.size > 300) spellCache.remove(spellCache.keys.first())
+                    handler.post { refresh() }
+                }
+            }, true)
+        } catch (_: Exception) { spell = null }
+    }
+
+    private val pendingSpell = HashMap<Int, String>()
+    private var cookie = 1
+
+    private fun askSpell(word: String) {
+        val s = spell ?: return
+        if (word in spellCache || !spellAsked.add(word)) return
+        if (spellAsked.size > 500) spellAsked.clear()
+        val c = cookie++
+        pendingSpell[c] = word
+        try { s.getSentenceSuggestions(arrayOf(android.view.textservice.TextInfo(word, c, 0)), 4) } catch (_: Exception) { }
+    }
+
+    /** Palabra que estás escribiendo (justo antes del cursor) y la anterior. */
+    private fun context(): Pair<String, String?> {
+        val before = ic()?.getTextBeforeCursor(64, 0)?.toString() ?: return "" to null
+        var i = before.length
+        while (i > 0 && (before[i - 1].isLetter() || before[i - 1] == '\'')) i--
+        val word = before.substring(i)
+        var j = i
+        while (j > 0 && before[j - 1] == ' ') j--
+        var k = j
+        while (k > 0 && before[k - 1].isLetter()) k--
+        val prev = before.substring(k, j).takeIf { it.isNotEmpty() && j < i }
+        return word to prev
+    }
+
+    /** Rellena la barra de sugerencias con la palabra actual. */
+    private fun refresh() {
+        val kv = view ?: return
+        if (!suggestOn) { kv.setSlots(arrayOf("", "", ""), -1); return }
+        val (word, prev) = context()
+        literal = -1
+        if (word.isEmpty()) {
+            val n = predictor.next(prev)
+            slotWords = arrayOf(n.getOrElse(1) { "" }, n.getOrElse(0) { "" }, n.getOrElse(2) { "" })
+            kv.setSlots(slotWords, -1)
+            return
+        }
+        askSpell(word)
+        val sp = spellCache[word]
+        val fix = if (correctOn) predictor.autocorrect(word, sp) else null
+        val fromSpell = if (sp != null && !sp.inDictionary) sp.suggestions.filter { ' ' !in it } else emptyList()
+        val cands = (listOfNotNull(fix) + fromSpell + predictor.complete(word, prev, 4))
+            .map { Predictor.matchCase(it, word) }.distinct().filter { !it.equals(word, ignoreCase = false) }
+        if (fix != null) {
+            // en medio la corrección que se aplicará al pulsar espacio; a la izquierda lo que escribiste, tal cual
+            literal = 0
+            slotWords = arrayOf(word, cands.getOrElse(0) { "" }, cands.getOrElse(1) { "" })
+            kv.setSlots(arrayOf("\"$word\"", slotWords[1], slotWords[2]), 1)
+        } else {
+            slotWords = arrayOf(cands.getOrElse(1) { "" }, cands.getOrElse(0) { "" }, cands.getOrElse(2) { "" })
+            kv.setSlots(slotWords, -1)
+        }
+    }
+
+    private fun pickSlot(slot: Int) {
+        val ic = ic() ?: return
+        val w = slotWords.getOrNull(slot)?.takeIf { it.isNotEmpty() } ?: return
+        val (word, prev) = context()
+        ic.beginBatchEdit()
+        if (slot == literal) { predictor.accept(word); ic.commitText(" ", 1) }
+        else { if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0); ic.commitText("$w ", 1) }
+        ic.endBatchEdit()
+        if (learnOn) predictor.learn(if (slot == literal) word else w, prev)
+        lastFix = null
+        updateShift()
+        refresh()
     }
 
     private fun updateShift() {
         val kv = view ?: return
         if (kv.capsLock) return
-        val ic = currentInputConnection ?: return
+        val ic = ic() ?: return
         val type = currentInputEditorInfo?.inputType ?: 0
         kv.shift = type != 0 && ic.getCursorCapsMode(type) != 0
     }
 
     private fun commit(s: String) {
-        val ic = currentInputConnection ?: return
-        ic.commitText(s, 1)
+        val ic = ic() ?: return
+        val sep = s == " " || s == "." || s == "," || s == "?" || s == "!" || s == ";" || s == ":"
+        if (sep && suggestOn) {
+            val (word, prev) = context()
+            val fix = if (correctOn && word.isNotEmpty()) predictor.autocorrect(word, spellCache[word]) else null
+            if (fix != null) {
+                val out = Predictor.matchCase(fix, word)
+                ic.beginBatchEdit(); ic.deleteSurroundingText(word.length, 0); ic.commitText(out + s, 1); ic.endBatchEdit()
+                lastFix = word to (out + s)
+                if (learnOn) predictor.learn(out, prev)
+            } else {
+                ic.commitText(s, 1)
+                lastFix = null
+                if (learnOn && word.isNotEmpty()) predictor.learn(word, prev)
+            }
+        } else {
+            ic.commitText(s, 1)
+            lastFix = null
+        }
         view?.let { if (it.shift && !it.capsLock && s.length == 1 && s[0].isLetter()) it.shift = false }
         if (s == " " || s == "." || s == "?" || s == "!") updateShift()
+        refresh()
     }
 
     private fun delete() {
-        val ic = currentInputConnection ?: return
+        val ic = ic() ?: return
+        // borrar justo después de una corrección automática la deshace (y esa palabra ya no se corrige)
+        lastFix?.let { (orig, done) ->
+            lastFix = null
+            if (ic.getTextBeforeCursor(done.length, 0)?.toString() == done) {
+                ic.beginBatchEdit(); ic.deleteSurroundingText(done.length, 0); ic.commitText(orig, 1); ic.endBatchEdit()
+                predictor.accept(orig)
+                updateShift(); refresh()
+                return
+            }
+        }
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) ic.commitText("", 1)
         else {
@@ -80,10 +247,12 @@ class DotKeyboardService : InputMethodService() {
             ic.deleteSurroundingText(n, 0)
         }
         updateShift()
+        refresh()
     }
 
     private fun doEnter() {
-        val ic = currentInputConnection ?: return
+        val ic = ic() ?: return
+        lastFix = null
         val info = currentInputEditorInfo
         val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         val noEnter = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
@@ -105,6 +274,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         fun backspace()
         fun enter()
         fun switchIme()
+        /** Tocado el hueco [slot] (0, 1, 2) de la barra de sugerencias. */
+        fun pick(slot: Int) {}
     }
 
     /**
@@ -174,6 +345,21 @@ class KeyboardView(ctx: Context) : View(ctx) {
         set(v) { page = if (v) 1 else 0 }
     var enterLabel = "↵"
 
+    // ---- barra de sugerencias (encima de las teclas)
+    /** Se muestra la barra (texto normal); en contraseñas, números… no. */
+    var strip = true
+        set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
+    private var slots = arrayOf("", "", "")
+    private var slotHot = -1
+    private var stripDown = -1
+    private val stripH get() = if (strip) 42f * resources.displayMetrics.density else 0f
+
+    /** [hot]: hueco que se aplicará solo al pulsar espacio (se pinta en el color de acento). */
+    fun setSlots(s: Array<String>, hot: Int) {
+        if (s.contentEquals(slots) && hot == slotHot) return
+        slots = s.copyOf(); slotHot = hot; invalidate()
+    }
+
     private var rows = letters()
     private val d = resources.displayMetrics.density
     // Medidas parecidas a Gboard: teclas bajas y bien separadas
@@ -235,7 +421,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val h = (pad * 2 + rows.size * keyH + (rows.size - 1) * vGap + 6 * d).toInt() + bottomInset
+        val h = (stripH + pad * 2 + rows.size * keyH + (rows.size - 1) * vGap + 6 * d).toInt() + bottomInset
         setMeasuredDimension(MeasureSpec.getSize(wSpec), h)
     }
 
@@ -244,7 +430,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     private fun layoutKeys() {
         val unitsMax = 10f
         val unit = (width - pad * 2 - gap * (unitsMax - 1)) / unitsMax
-        var y = pad + 3 * d
+        var y = stripH + pad + 3 * d
         for (row in rows) {
             val total = row.sumOf { it.w.toDouble() }.toFloat()
             val rowW = total * unit + (row.size - 1) * gap + (total - row.size) * gap
@@ -261,6 +447,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         if (rows.first().first().rect.isEmpty) layoutKeys()
         c.drawColor(bg)
+        drawStrip(c)
         val radius = 10f * d
         for (row in rows) for (k in row) {
             val isPressed = k === pressed
@@ -351,6 +538,31 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
     }
 
+    private fun drawStrip(c: Canvas) {
+        if (!strip) return
+        val cw = width / 3f
+        val cy = stripH / 2f + 2 * d
+        for (i in 0 until 3) {
+            if (i == stripDown) { paint.color = keyBg; c.drawRoundRect(i * cw + 4 * d, 4 * d, (i + 1) * cw - 4 * d, stripH - 2 * d, 8 * d, 8 * d, paint) }
+            if (i > 0) { paint.color = dim; paint.alpha = 90; c.drawRect(i * cw - 0.5f * d, stripH * 0.3f, i * cw + 0.5f * d, stripH * 0.75f, paint); paint.alpha = 255 }
+            val w = slots[i]
+            if (w.isEmpty()) continue
+            val col = when { i == slotHot -> accent; i == 1 -> fg; else -> dim }
+            // la palabra en puntos (con sus tildes), más pequeña si no cabe
+            val dot = minOf(2.0f * d, (cw - 14 * d) / (w.length * (DotFont.W + 1)))
+            drawWord(c, w, i * cw + cw / 2f, cy, dot, col)
+        }
+    }
+
+    /** Palabra letra a letra, cada una con su tilde si la lleva. */
+    private fun drawWord(c: Canvas, w: String, cx: Float, cy: Float, dot: Float, color: Int) {
+        val step = (DotFont.W + 1) * dot
+        var x = cx - (w.length * step - dot) / 2f + DotFont.W * dot / 2f
+        for (ch in w) { drawDots(c, ch.toString(), x, cy, dot, color); x += step }
+    }
+
+    private fun stripSlot(x: Float, y: Float) = if (strip && y < stripH) (x / (width / 3f)).toInt().coerceIn(0, 2) else -1
+
     private fun keyAt(x: Float, y: Float): Key? {
         var best: Key? = null; var bestD = Float.MAX_VALUE
         for (row in rows) for (k in row) {
@@ -429,6 +641,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                stripDown = stripSlot(e.x, e.y)
+                if (stripDown >= 0) {
+                    if (slots[stripDown].isEmpty()) stripDown = -1 else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    invalidate(); return true
+                }
                 val k = keyAt(e.x, e.y) ?: return true
                 pressed = k; longFired = false
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -436,6 +653,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
+                if (stripDown >= 0) { if (stripSlot(e.x, e.y) != stripDown) { stripDown = -1; invalidate() }; return true }
                 if (popup != null) { selectPopup(e.x); return true }
                 val k = keyAt(e.x, e.y)
                 if (k !== pressed && pressed?.type != BACK) {
@@ -446,6 +664,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP -> {
+                if (stripDown >= 0) { val sl = stripDown; stripDown = -1; invalidate(); listener?.pick(sl); return true }
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeatDelete)
                 val k = pressed
                 pressed = null
@@ -455,6 +674,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                stripDown = -1
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeatDelete)
                 pressed = null; popup = null; invalidate()
             }

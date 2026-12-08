@@ -190,10 +190,22 @@ class SettingsActivity : Activity() {
             }
 
         }
-        section("TECLADO", "USAR EL TECLADO DE PUNTOS EN TODO EL MOVIL") {
+        section("TECLADO", "TECLADO DE PUNTOS EN TODO EL MOVIL, SUGERENCIAS Y CORRECTOR") {
             val kbState = Keyboard.state(this)
             row("TECLADO EN TODO EL MOVIL", when (kbState) { 2 -> "SI"; 1 -> "PASO 2 · ELEGIRLO"; else -> "NO · ACTIVAR" },
                 accent = kbState < 2, info = "Usa el teclado de puntos de Punto también en el resto de apps.") { Keyboard.makeDefault(this) }
+            row("SUGERENCIAS", if (cfg.kbSuggest) "SI" else "NO",
+                info = "Tres palabras encima de las teclas: la que estás escribiendo terminada, corregida o la siguiente que sueles poner. Usa el corrector del móvil (el de Google si lo tienes) y aprende de lo que escribes, solo en este móvil.") {
+                cfg.kbSuggest = !cfg.kbSuggest; build()
+            }
+            if (cfg.kbSuggest) row("CORRECTOR AUTOMATICO", if (cfg.kbAutocorrect) "SI" else "NO",
+                info = "Al pulsar espacio corrige la palabra si está mal escrita y pone las tildes que faltan. Si no la querías, borra justo después y vuelve a lo que escribiste.") {
+                cfg.kbAutocorrect = !cfg.kbAutocorrect; build()
+            }
+            if (cfg.kbSuggest) row("OLVIDAR PALABRAS", "BORRAR", info = "Borra las palabras que el teclado ha aprendido de lo que escribes.") {
+                Predictor.forget(java.io.File(filesDir, "teclado.txt"))
+                android.widget.Toast.makeText(this, "Palabras aprendidas borradas", android.widget.Toast.LENGTH_SHORT).show()
+            }
 
         }
         // Bienestar va directo a su pantalla (antes había que tocar dos veces)

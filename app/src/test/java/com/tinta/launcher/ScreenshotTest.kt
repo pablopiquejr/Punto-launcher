@@ -309,6 +309,7 @@ class ScreenshotTest {
         prefs(wall)
         val kv = KeyboardView(RuntimeEnvironment.getApplication())
         kv.symbols = sym
+        if (name == "13_teclado") { kv.strip = true; kv.setSlots(arrayOf("\"qe\"", "que", "quien"), 1) }
         if (page >= 0) KeyboardView::class.java.getDeclaredMethod("setPage", Int::class.java).apply { isAccessible = true }.invoke(kv, page)
         kv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         kv.layout(0, 0, W, kv.measuredHeight)

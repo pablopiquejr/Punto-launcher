@@ -1,7 +1,16 @@
-63
-7.58
+64
+7.59
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.59
+- Teclado de puntos: barra de sugerencias encima de las teclas (3 palabras; toca una para escribirla)
+- Corrector automatico al pulsar espacio o puntuacion: arregla erratas y pone tildes que faltan (cancion -> canción, tambien -> también)
+- Si no querias la correccion, pulsa borrar justo despues y vuelve tu palabra (y la aprende)
+- Predice la siguiente palabra y aprende las que mas usas
+- Usa el corrector ortografico del sistema (el de Google si lo tienes activado)
+- Nada en contrasenas, emails ni direcciones web
+- Ajustes > Teclado: Sugerencias, Corrector automatico y Olvidar palabras aprendidas
 
 7.58
 - Perro, ciervo y llama: los pies apuntan hacia la cabeza (antes algunos miraban hacia la cola) y las patas son más claras, de 2 puntos con hueco entre ellas.
