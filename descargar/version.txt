@@ -1,7 +1,14 @@
-69
-7.64
+70
+7.65
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.65
+- Teclado mucho mas fluido: las teclas se dibujan una vez y al pulsar solo se repinta la tecla y la barra de sugerencias; buscar sugerencias ya no recorre todo el diccionario en cada letra
+- El corrector de Google decide las correcciones siempre que este activo; el diccionario propio solo se usa si no lo tienes
+- Tildes: si Google propone la misma palabra con tilde (dia -> día), gana esa en vez de otra palabra parecida
+- Si Google aun no ha contestado al pulsar espacio, no se adivina nada: se corrige en cuanto conteste
+- Sin Google: nunca cambia una palabra por otra distinta cuando solo falta la tilde
 
 7.64
 - Bienestar > Pausa cada X min: ahora cuenta el uso acumulado de cada app en el dia, sumando todos los ratos aunque la cierres (antes eran minutos seguidos y se ponia a cero tras 5 min fuera)

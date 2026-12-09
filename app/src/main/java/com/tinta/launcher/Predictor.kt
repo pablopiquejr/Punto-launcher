@@ -1,7 +1,6 @@
 package com.tinta.launcher
 
 import java.io.File
-import java.text.Normalizer
 
 /**
  * Sugerencias y corrección del teclado de puntos, sin conexión:
@@ -24,10 +23,22 @@ class Predictor(private val file: File?, spanish: Boolean = true) {
     private val rank = HashMap<String, Int>()             // palabra → posición en la lista (0 = la más usada)
     private val byFold = HashMap<String, MutableList<String>>()
 
+    // índices para que cada tecla cueste poco: palabras base ordenadas por su forma sin tildes
+    // (búsqueda binaria por prefijo) y agrupadas por largo (para buscar erratas de una letra)
+    private var sortedFolds = emptyArray<String>()
+    private var sortedWords = emptyArray<String>()
+    private val foldsByLen = HashMap<Int, ArrayList<String>>()
+    private val foldCache = HashMap<String, String>()
+    private fun f(w: String) = foldCache.getOrPut(w) { fold(w) }
+
     init {
         if (spanish) BASE.split(' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { i, w ->
             if (w !in rank) { rank[w] = i; byFold.getOrPut(fold(w)) { ArrayList() } += w }
         }
+        val all = rank.keys.map { fold(it) to it }.sortedBy { it.first }
+        sortedFolds = Array(all.size) { all[it].first }
+        sortedWords = Array(all.size) { all[it].second }
+        for (k in byFold.keys) foldsByLen.getOrPut(k.length) { ArrayList() } += k
     }
 
     // ------------------------------------------------------------------ aprendizaje
@@ -98,15 +109,18 @@ class Predictor(private val file: File?, spanish: Boolean = true) {
         if (p.isEmpty()) return emptyList()
         val after = prev?.lowercase()?.let { pairs[it] }
         val score = HashMap<String, Float>()
-        fun add(w: String) {
-            if (!fold(w).startsWith(p)) return
+        fun add(w: String, fw: String) {
             val s = (words[w] ?: 0) * 4f + (after?.get(w) ?: 0) * 12f +
                 (rank[w]?.let { 3f * (1f - it / (rank.size + 1f)) } ?: 0f) +
-                (if (fold(w) == p) 2f else 0f) // la misma palabra con tilde va primero
+                (if (fw == p) 2f else 0f) // la misma palabra con tilde va primero
             score[w] = maxOf(score[w] ?: 0f, s)
         }
-        rank.keys.forEach(::add)
-        words.keys.forEach(::add)
+        // palabras base que empiezan por el prefijo: búsqueda binaria en la lista ordenada
+        var lo = 0; var hi = sortedFolds.size
+        while (lo < hi) { val mid = (lo + hi) ushr 1; if (sortedFolds[mid] < p) lo = mid + 1 else hi = mid }
+        var i = lo
+        while (i < sortedFolds.size && sortedFolds[i].startsWith(p)) { add(sortedWords[i], sortedFolds[i]); i++ }
+        for (w in words.keys) { val fw = f(w); if (fw.startsWith(p)) add(w, fw) }
         return score.entries.sortedByDescending { it.value }.map { it.key }.take(n)
     }
 
@@ -121,29 +135,38 @@ class Predictor(private val file: File?, spanish: Boolean = true) {
      * Corrección automática al terminar [word]: devuelve la palabra corregida (en minúsculas) o null si
      * se deja como está. Solo corrige cuando hay bastante seguridad.
      */
-    fun autocorrect(word: String, spell: Spell?): String? {
+    /**
+     * [google]: el corrector del sistema (el de Google) está disponible. Entonces solo decide él: si aún no
+     * ha contestado ([spell] null) no se corrige nada todavía (el teclado corrige cuando conteste).
+     * Sin él, se usa el diccionario propio: primero tildes que faltan y, si no, erratas de una letra.
+     */
+    fun autocorrect(word: String, spell: Spell?, google: Boolean = spell != null): String? {
         load()
         val w = word.lowercase()
         if (w.length < 2 || !isWord(w)) return null
         if (word.length > 1 && word.all { it.isUpperCase() }) return null // siglas
-        if (known(w)) return null
-        // tilde o eñe que faltan, cuando sin ellas no es otra palabra: cancion → canción, manana → mañana
-        byFold[fold(w)]?.let { same -> if (same.size == 1 && same[0] != w) return same[0] }
-        if (spell != null) {
-            if (spell.inDictionary) return null
-            // lo que proponga el corrector del sistema (el de Google) va primero: si lo marca como errata
-            // o como sugerencia recomendada, se sustituye
-            val s0 = spell.suggestions.firstOrNull()?.lowercase() ?: return null
-            if (!(spell.typo || spell.recommended) || ' ' in s0) return null
+        if (w in accepted || (words[w] ?: 0) >= 2) return null // tuya: no se toca
+        val fw = f(w)
+        if (google) {
+            if (spell == null || spell.inDictionary) return null
+            val sugs = spell.suggestions.map { it.lowercase() }.filter { ' ' !in it && isWord(it) }
+            if (sugs.isEmpty()) return null
+            // lo que más falla es la tilde: si Google propone la misma palabra con tilde (dia → día), esa
+            sugs.firstOrNull { it != w && fold(it) == fw }?.let { return it }
+            if (!(spell.typo || spell.recommended)) return null
+            val s0 = sugs[0]
             val max = when { w.length <= 3 -> 1; w.length <= 6 -> 2; else -> 3 }
-            return if (distance(fold(w), fold(s0)) <= max) s0 else null
+            return if (distance(fw, fold(s0)) <= max) s0 else null
         }
-        // sin corrector del sistema: solo errores de una letra en palabras largas
+        if (w in rank) return null
+        // tilde o eñe que faltan, cuando sin ellas no es otra palabra: cancion → canción, manana → mañana
+        byFold[fw]?.let { same -> return if (same.size == 1 && same[0] != w) same[0] else null }
+        // erratas de una letra en palabras largas (nunca cuando la palabra solo difiere en tildes)
         if (w.length < 4) return null
-        val fw = fold(w)
-        return (rank.keys + words.filter { it.value >= 3 }.keys).asSequence()
-            .filter { abs(it.length - w.length) <= 1 && distance(fw, fold(it)) == 1 }
-            .maxByOrNull { (words[it] ?: 0) * 4f + (rank[it]?.let { r -> 3f * (1f - r / (rank.size + 1f)) } ?: 0f) }
+        val cands = ArrayList<String>()
+        for (len in w.length - 1..w.length + 1) foldsByLen[len]?.forEach { k -> if (distance(fw, k) == 1) cands += byFold[k]!! }
+        for ((lw, n) in words) if (n >= 3 && abs(lw.length - w.length) <= 1 && distance(fw, f(lw)) == 1) cands += lw
+        return cands.maxByOrNull { (words[it] ?: 0) * 4f + (rank[it]?.let { r -> 3f * (1f - r / (rank.size + 1f)) } ?: 0f) }
     }
 
     companion object {
@@ -155,8 +178,19 @@ class Predictor(private val file: File?, spanish: Boolean = true) {
         private fun abs(x: Int) = if (x < 0) -x else x
 
         /** Sin tildes ni diéresis, ñ → n y en minúsculas: para comparar lo que tecleas con el diccionario. */
-        fun fold(s: String): String =
-            Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        fun fold(s: String): String {
+            val sb = StringBuilder(s.length)
+            for (ch in s) {
+                val c = ch.lowercaseChar()
+                if (c in '\u0300'..'\u036f') continue // marcas sueltas (texto descompuesto)
+                sb.append(when (c) {
+                    'á', 'à', 'ä', 'â', 'ã' -> 'a'; 'é', 'è', 'ë', 'ê' -> 'e'; 'í', 'ì', 'ï', 'î' -> 'i'
+                    'ó', 'ò', 'ö', 'ô', 'õ' -> 'o'; 'ú', 'ù', 'ü', 'û' -> 'u'; 'ñ' -> 'n'; 'ç' -> 'c'
+                    else -> c
+                })
+            }
+            return sb.toString()
+        }
 
         fun isWord(s: String) = s.isNotEmpty() && s.all { it.isLetter() || it == '\'' || it == '-' } && s.any { it.isLetter() }
 

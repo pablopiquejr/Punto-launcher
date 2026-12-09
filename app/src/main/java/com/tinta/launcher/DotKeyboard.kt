@@ -98,8 +98,12 @@ class DotKeyboardService : InputMethodService() {
 
     override fun onUpdateSelection(oss: Int, ose: Int, nss: Int, nse: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(oss, ose, nss, nse, cs, ce)
-        refresh()
+        // el cursor se movió (o es el eco de lo que acabamos de escribir): se mira después, sin frenar la tecla
+        handler.removeCallbacks(selRefresh); handler.post(selRefresh)
     }
+
+    private val selRefresh = Runnable { refresh(onlyIfChanged = true) }
+    private var lastKey = ""
 
     private fun openSpell() {
         try {
@@ -137,7 +141,7 @@ class DotKeyboardService : InputMethodService() {
         if (w != word) return
         waiting = null
         val ic = ic() ?: return
-        val fix = predictor.autocorrect(w, spellCache[w]) ?: return
+        val fix = predictor.autocorrect(w, spellCache[w], google = true) ?: return
         val tail = w + sep
         if (ic.getTextBeforeCursor(tail.length + 1, 0)?.toString()?.let { it.endsWith(tail) && (it.length == tail.length || !it[0].isLetter()) } != true) return
         val out = Predictor.matchCase(fix, w)
@@ -171,10 +175,13 @@ class DotKeyboardService : InputMethodService() {
     }
 
     /** Rellena la barra de sugerencias con la palabra actual. */
-    private fun refresh() {
+    private fun refresh(onlyIfChanged: Boolean = false) {
         val kv = view ?: return
         if (!suggestOn) { kv.setSlots(arrayOf("", "", ""), -1); return }
         val (word, prev) = context()
+        val key = "$word\u0000$prev\u0000${spellCache.containsKey(word)}"
+        if (onlyIfChanged && key == lastKey) return
+        lastKey = key
         literal = -1
         if (word.isEmpty()) {
             val n = predictor.next(prev)
@@ -184,7 +191,7 @@ class DotKeyboardService : InputMethodService() {
         }
         askSpell(word)
         val sp = spellCache[word]
-        val fix = if (correctOn) predictor.autocorrect(word, sp) else null
+        val fix = if (correctOn) predictor.autocorrect(word, sp, google = spell != null) else null
         val fromSpell = if (sp != null && !sp.inDictionary) sp.suggestions.filter { ' ' !in it } else emptyList()
         val cands = (listOfNotNull(fix) + fromSpell + predictor.complete(word, prev, 4))
             .map { Predictor.matchCase(it, word) }.distinct().filter { !it.equals(word, ignoreCase = false) }
@@ -226,7 +233,7 @@ class DotKeyboardService : InputMethodService() {
         val sep = s == " " || s == "." || s == "," || s == "?" || s == "!" || s == ";" || s == ":"
         if (sep && suggestOn) {
             val (word, prev) = context()
-            val fix = if (correctOn && word.isNotEmpty()) predictor.autocorrect(word, spellCache[word]) else null
+            val fix = if (correctOn && word.isNotEmpty()) predictor.autocorrect(word, spellCache[word], google = spell != null) else null
             if (fix != null) {
                 val out = Predictor.matchCase(fix, word)
                 ic.beginBatchEdit(); ic.deleteSurroundingText(word.length, 0); ic.commitText(out + s, 1); ic.endBatchEdit()
@@ -469,51 +476,82 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
     }
 
+    // Las teclas sin pulsar se pintan una vez en una imagen y se reutilizan: al teclear solo se repinta
+    // la tecla pulsada y la barra de sugerencias (antes se redibujaban todas, punto a punto, en cada toque).
+    private var keysBmp: android.graphics.Bitmap? = null
+    private var keysSig = ""
+
+    private fun keysSignature(): String {
+        val r = rows.first().first().rect
+        return "$width,$height,$shift,$capsLock,$page,$enterLabel,$bg,$fg,$accent,$keyBg,$keyBg2,$dim,$strip," +
+            "${System.identityHashCode(rows)},${r.left},${r.top}"
+    }
+
     override fun onDraw(c: Canvas) {
         if (rows.first().first().rect.isEmpty) layoutKeys()
-        c.drawColor(bg)
-        drawStrip(c)
-        val radius = 10f * d
-        for (row in rows) for (k in row) {
-            val isPressed = k === pressed
-            val special = k.type != CHAR && k.type != SPACE
-            paint.color = when {
-                isPressed -> fg
-                k.type == ENTER -> accent
-                k.type == SHIFT && (shift || capsLock) -> fg
-                special -> keyBg2
-                else -> keyBg
+        if (width <= 0 || height <= 0) return
+        val sig = keysSignature()
+        var bmp = keysBmp
+        if (bmp == null || sig != keysSig || bmp.width != width || bmp.height != height) {
+            if (bmp == null || bmp.width != width || bmp.height != height) {
+                bmp?.recycle()
+                bmp = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                keysBmp = bmp
             }
-            c.drawRoundRect(k.rect, radius, radius, paint)
-            val labelColor = when {
-                isPressed -> bg
-                k.type == ENTER -> Color.WHITE
-                k.type == SHIFT && (shift || capsLock) -> bg
-                k.type == MODE -> dim
-                else -> fg
-            }
-            val text = when (k.type) {
-                ENTER -> enterLabel
-                SPACE -> ""
-                // las letras se ven en minúscula y pasan a mayúscula con ⇧, como en Gboard
-                CHAR -> if (k.label.length == 1 && k.label[0].isLetter()) caseOf(k.label) else k.label
-                else -> k.label
-            }
-            val dot = when {
-                text.length > 1 -> 2.0f * d
-                k.type == SHIFT || k.type == BACK || k.type == ENTER -> 3.4f * d
-                else -> 3.0f * d
-            }
-            drawDots(c, text, k.rect.centerX(), k.rect.centerY(), dot, labelColor)
-            if (k.type == SPACE) { // tres puntos discretos
-                paint.color = dim
-                for (i in -1..1) c.drawCircle(k.rect.centerX() + i * 6 * d, k.rect.centerY(), 1.4f * d, paint)
-            }
-            // número pequeño en la esquina de la fila de arriba (mantener = número)
-            k.hint?.let { drawDots(c, it, k.rect.right - 7 * d, k.rect.top + 8 * d, 1.1f * d, dim) }
-            if (k.type == SHIFT && capsLock) { paint.color = accent; c.drawCircle(k.rect.centerX(), k.rect.bottom - 7 * d, 2f * d, paint) }
+            val kc = Canvas(bmp!!)
+            kc.drawColor(bg)
+            for (row in rows) for (k in row) drawKey(kc, k, false)
+            keysSig = sig
         }
+        c.drawBitmap(bmp!!, 0f, 0f, null)
+        drawStrip(c)
+        pressed?.let { drawKey(c, it, true) }
         drawPopup(c)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        keysBmp?.recycle(); keysBmp = null; keysSig = ""
+    }
+
+    private fun drawKey(c: Canvas, k: Key, isPressed: Boolean) {
+        val radius = 10f * d
+        val special = k.type != CHAR && k.type != SPACE
+        paint.color = when {
+            isPressed -> fg
+            k.type == ENTER -> accent
+            k.type == SHIFT && (shift || capsLock) -> fg
+            special -> keyBg2
+            else -> keyBg
+        }
+        c.drawRoundRect(k.rect, radius, radius, paint)
+        val labelColor = when {
+            isPressed -> bg
+            k.type == ENTER -> Color.WHITE
+            k.type == SHIFT && (shift || capsLock) -> bg
+            k.type == MODE -> dim
+            else -> fg
+        }
+        val text = when (k.type) {
+            ENTER -> enterLabel
+            SPACE -> ""
+            // las letras se ven en minúscula y pasan a mayúscula con ⇧, como en Gboard
+            CHAR -> if (k.label.length == 1 && k.label[0].isLetter()) caseOf(k.label) else k.label
+            else -> k.label
+        }
+        val dot = when {
+            text.length > 1 -> 2.0f * d
+            k.type == SHIFT || k.type == BACK || k.type == ENTER -> 3.4f * d
+            else -> 3.0f * d
+        }
+        drawDots(c, text, k.rect.centerX(), k.rect.centerY(), dot, labelColor)
+        if (k.type == SPACE) { // tres puntos discretos
+            paint.color = dim
+            for (i in -1..1) c.drawCircle(k.rect.centerX() + i * 6 * d, k.rect.centerY(), 1.4f * d, paint)
+        }
+        // número pequeño en la esquina de la fila de arriba (mantener = número)
+        k.hint?.let { drawDots(c, it, k.rect.right - 7 * d, k.rect.top + 8 * d, 1.1f * d, dim) }
+        if (k.type == SHIFT && capsLock) { paint.color = accent; c.drawCircle(k.rect.centerX(), k.rect.bottom - 7 * d, 2f * d, paint) }
     }
 
     /** Marcas de las letras con tilde (posiciones columna/fila por encima del glifo 5×7). */

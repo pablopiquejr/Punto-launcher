@@ -33,6 +33,29 @@ class PredictorTest {
         assertNull("sin errata ni recomendada no toca", p.autocorrect("mnaana", Predictor.Spell(false, false, listOf("mañana"))))
     }
 
+    @Test fun conGoogleLaTildeGanaYSiNoContestaNoSeToca() {
+        val p = p()
+        assertEquals("día", p.autocorrect("dia", Predictor.Spell(false, true, listOf("dio", "día"))))
+        assertEquals("canción", p.autocorrect("cancion", Predictor.Spell(false, false, listOf("canciones", "canción"))))
+        assertNull("Google aún no ha contestado: nada de adivinar", p.autocorrect("cancion", null, google = true))
+        assertNull("Google dice que existe", p.autocorrect("esta", Predictor.Spell(true, false, emptyList())))
+    }
+
+    @Test fun sinGoogleNoCambiaUnaPalabraPorOtraParecidaSiSoloFaltaLaTilde() {
+        val p = p()
+        assertEquals("canción", p.autocorrect("cancion", null))
+        assertEquals("también", p.autocorrect("tambien", null))
+    }
+
+    @Test fun cadaTeclaEsRapida() {
+        val p = p()
+        p.complete("a"); p.autocorrect("graciad", null)
+        val t0 = System.nanoTime()
+        repeat(500) { i -> p.complete(listOf("c", "ca", "can", "canc", "q", "qu", "tam", "graci")[i % 8], "la", 4); p.autocorrect("graciad", null) }
+        val ms = (System.nanoTime() - t0) / 1e6 / 500
+        assertTrue("una tecla tarda $ms ms", ms < 3.0)
+    }
+
     @Test fun sinCorrectorSoloErroresDeUnaLetra() {
         val p = p()
         assertEquals("gracias", p.autocorrect("graciad", null))
