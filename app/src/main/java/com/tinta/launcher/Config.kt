@@ -103,6 +103,10 @@ class Config(ctx: Context) {
         get() = p.getBoolean("kbSuggest", true)
         set(v) = edit { putBoolean("kbSuggest", v) }
     /** Teclado de puntos: corregir la palabra al pulsar espacio (y poner tildes que faltan). */
+    /** Botón de micrófono para dictar en el teclado de puntos. */
+    var kbVoice: Boolean
+        get() = p.getBoolean("kbVoice", true)
+        set(v) = edit { putBoolean("kbVoice", v) }
     var kbAutocorrect: Boolean
         get() = p.getBoolean("kbAutocorrect", true)
         set(v) = edit { putBoolean("kbAutocorrect", v) }

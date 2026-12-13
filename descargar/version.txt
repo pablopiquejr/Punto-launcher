@@ -1,7 +1,14 @@
-70
-7.65
+71
+7.66
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.66
+- Teclado: dictado por voz. Microfono a la derecha de la barra de sugerencias: tocalo y habla, el texto va saliendo mientras hablas
+- Usa el reconocimiento de voz del movil (el de Google); la primera vez pide permiso para el microfono
+- Mientras escuchas, la barra muestra HABLA AHORA y una onda de puntos que sigue tu voz; tocar la barra o cualquier tecla lo para
+- Pone espacio delante y mayuscula al empezar frase; nada de voz en contrasenas
+- Ajustes > Teclado > Dictado por voz para quitar el microfono
 
 7.65
 - Teclado mucho mas fluido: las teclas se dibujan una vez y al pulsar solo se repinta la tecla y la barra de sugerencias; buscar sugerencias ya no recorre todo el diccionario en cada letra

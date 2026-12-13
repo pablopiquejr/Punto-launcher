@@ -203,6 +203,11 @@ class SettingsActivity : Activity() {
                 info = "Tres palabras encima de las teclas: la que estás escribiendo terminada, corregida o la siguiente que sueles poner. Usa el corrector del móvil (el de Google si lo tienes) y aprende de lo que escribes, solo en este móvil.") {
                 cfg.kbSuggest = !cfg.kbSuggest; build()
             }
+            row("DICTADO POR VOZ", if (cfg.kbVoice) "SI" else "NO",
+                info = "Micrófono a la derecha de la barra de sugerencias: tócalo y habla, el texto va saliendo mientras hablas. " +
+                    "Usa el reconocimiento de voz del móvil (el de Google). La primera vez pide permiso para el micrófono.") {
+                cfg.kbVoice = !cfg.kbVoice; build()
+            }
             if (cfg.kbSuggest) row("CORRECTOR AUTOMATICO", if (cfg.kbAutocorrect) "SI" else "NO",
                 info = "Al pulsar espacio corrige la palabra si está mal escrita y pone las tildes que faltan. Si no la querías, borra justo después y vuelve a lo que escribiste.") {
                 cfg.kbAutocorrect = !cfg.kbAutocorrect; build()

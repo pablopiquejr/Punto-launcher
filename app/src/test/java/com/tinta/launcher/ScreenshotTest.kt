@@ -309,7 +309,8 @@ class ScreenshotTest {
         prefs(wall)
         val kv = KeyboardView(RuntimeEnvironment.getApplication())
         kv.symbols = sym
-        if (name == "13_teclado") { kv.strip = true; kv.setSlots(arrayOf("\"qe\"", "que", "quien"), 1) }
+        if (name == "13_teclado") { kv.strip = true; kv.mic = true; kv.setSlots(arrayOf("\"qe\"", "que", "quien"), 1) }
+        if (name == "13b_teclado_voz") { kv.strip = true; kv.mic = true; kv.voice(1, "HABLA AHORA"); kv.voiceLevel = 0.8f }
         if (page >= 0) KeyboardView::class.java.getDeclaredMethod("setPage", Int::class.java).apply { isAccessible = true }.invoke(kv, page)
         kv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         kv.layout(0, 0, W, kv.measuredHeight)
@@ -324,6 +325,7 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
     @Test fun n_teclado() { keyboardShot("13_teclado", "negro/rejilla", false) }
+    @Test fun n2_teclado_voz() { keyboardShot("13b_teclado_voz", "negro/rejilla", false) }
     @Test fun o_teclado_sim() { keyboardShot("14_teclado_simbolos", "negro/rejilla", true) }
     @Test fun p2_teclado_mas() { keyboardShot("15b_teclado_simbolos2", "negro/rejilla", false, page = 2) }
     @Test fun p3_teclado_tildes() { keyboardShot("15c_teclado_tildes", "negro/rejilla", false, popupOn = "E") }

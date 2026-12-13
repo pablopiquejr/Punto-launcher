@@ -51,6 +51,14 @@ class DotKeyboardService : InputMethodService() {
     /** Última corrección automática, para deshacerla con borrar: (lo que escribiste, lo que quedó con el separador). */
     private var lastFix: Pair<String, String>? = null
 
+    // ---- dictado por voz (reconocimiento de voz del sistema, el de Google)
+    private var voiceOn = false
+    private var recognizer: android.speech.SpeechRecognizer? = null
+    private var listening = false
+    /** Lo que se pone delante del dictado (un espacio si hace falta) y si empieza con mayúscula. */
+    private var voiceLead = ""
+    private var voiceCaps = false
+
     override fun onCreateInputView(): View = KeyboardView(this).also { kv ->
         view = kv
         kv.listener = object : KeyboardView.Listener {
@@ -61,6 +69,7 @@ class DotKeyboardService : InputMethodService() {
                 getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
             }
             override fun pick(slot: Int) = pickSlot(slot)
+            override fun voice() = toggleVoice()
         }
     }
 
@@ -86,15 +95,119 @@ class DotKeyboardService : InputMethodService() {
         suggestOn = plain && !noSug && cfg.kbSuggest
         correctOn = suggestOn && cfg.kbAutocorrect
         learnOn = suggestOn && (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
-        kv.strip = suggestOn
+        voiceOn = cls == InputType.TYPE_CLASS_TEXT && !secret && cfg.kbVoice
+        kv.mic = voiceOn
+        kv.strip = suggestOn || voiceOn
         lastFix = null
         if (suggestOn && spell == null) openSpell()
         updateShift()
         refresh()
     }
 
-    override fun onFinishInput() { super.onFinishInput(); predictor.save() }
-    override fun onDestroy() { predictor.save(); spell?.close(); spell = null; super.onDestroy() }
+    override fun onFinishInput() { stopVoice(); super.onFinishInput(); predictor.save() }
+    override fun onFinishInputView(finishingInput: Boolean) { stopVoice(); super.onFinishInputView(finishingInput) }
+    override fun onDestroy() {
+        predictor.save(); spell?.close(); spell = null
+        recognizer?.destroy(); recognizer = null
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------------ dictado por voz
+    private fun toggleVoice() { if (listening) stopVoice() else startVoice() }
+
+    private fun startVoice() {
+        if (!voiceOn) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // un teclado no puede pedir permisos: lo pide una pantallita de Punto y se vuelve
+            try {
+                startActivity(android.content.Intent(this, VoicePermissionActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) { }
+            return
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { voiceIme(); return }
+        val ic = ic() ?: return
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+        voiceLead = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+        val type = currentInputEditorInfo?.inputType ?: 0
+        voiceCaps = type != 0 && ic.getCursorCapsMode(type) != 0
+        val r = recognizer ?: try { android.speech.SpeechRecognizer.createSpeechRecognizer(this) } catch (_: Exception) { null }
+        if (r == null) { voiceIme(); return }
+        recognizer = r
+        r.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(params: android.os.Bundle?) { view?.voice(1, I18n.tr("HABLA AHORA")) }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) { view?.voiceLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { view?.voice(1, I18n.tr("UN MOMENTO...")) }
+            override fun onError(error: Int) {
+                listening = false
+                ic()?.finishComposingText()
+                val msg = when (error) {
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "NO TE HE OIDO"
+                    android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "SIN CONEXION"
+                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "FALTA PERMISO DEL MICRO"
+                    else -> "VOZ NO DISPONIBLE"
+                }
+                view?.voice(2, I18n.tr(msg))
+                handler.postDelayed({ if (!listening) { view?.voice(0, ""); refresh() } }, 1800)
+            }
+            override fun onPartialResults(partial: android.os.Bundle?) {
+                val t = partial?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!t.isNullOrBlank()) ic()?.setComposingText(dictated(t), 1)
+            }
+            override fun onResults(results: android.os.Bundle?) {
+                listening = false
+                val t = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                val ic = ic()
+                if (ic != null) {
+                    if (!t.isNullOrBlank()) { ic.setComposingText(dictated(t) + " ", 1) }
+                    ic.finishComposingText()
+                }
+                if (!t.isNullOrBlank() && learnOn) t.split(' ').forEach { w -> if (Predictor.isWord(w)) predictor.learn(w, null) }
+                view?.voice(0, ""); lastFix = null; updateShift(); refresh()
+            }
+            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+        })
+        val lang = if (I18n.en) "en-US" else "es-ES"
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        try {
+            r.startListening(i)
+            listening = true
+            view?.voice(1, I18n.tr("UN MOMENTO..."))
+        } catch (_: Exception) { listening = false; view?.voice(0, ""); voiceIme() }
+    }
+
+    /** Texto dictado listo para escribir: espacio delante si hace falta y mayúscula al empezar frase. */
+    private fun dictated(t: String): String {
+        val s = t.trim()
+        return voiceLead + if (voiceCaps) s.replaceFirstChar { it.uppercase() } else s
+    }
+
+    /** Para el dictado; lo que ya se oyó se queda escrito. */
+    private fun stopVoice() {
+        if (!listening) return
+        listening = false
+        try { recognizer?.stopListening() } catch (_: Exception) { }
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        ic()?.finishComposingText()
+        view?.voice(0, "")
+    }
+
+    /** Sin reconocimiento de voz disponible para otras apps: se pasa al teclado de voz de Google si está. */
+    private fun voiceIme() {
+        val imm = getSystemService(InputMethodManager::class.java)
+        val voice = imm?.enabledInputMethodList?.firstOrNull { info ->
+            (0 until info.subtypeCount).any { info.getSubtypeAt(it).mode == "voice" }
+        }
+        if (voice != null && Build.VERSION.SDK_INT >= 28) { switchInputMethod(voice.id); return }
+        android.widget.Toast.makeText(this, I18n.tr("Este móvil no tiene reconocimiento de voz. Instala o activa la app de Google."),
+            android.widget.Toast.LENGTH_LONG).show()
+    }
 
     override fun onUpdateSelection(oss: Int, ose: Int, nss: Int, nse: Int, cs: Int, ce: Int) {
         super.onUpdateSelection(oss, ose, nss, nse, cs, ce)
@@ -229,6 +342,7 @@ class DotKeyboardService : InputMethodService() {
     }
 
     private fun commit(s: String) {
+        stopVoice()
         val ic = ic() ?: return
         val sep = s == " " || s == "." || s == "," || s == "?" || s == "!" || s == ";" || s == ":"
         if (sep && suggestOn) {
@@ -259,6 +373,7 @@ class DotKeyboardService : InputMethodService() {
     }
 
     private fun delete() {
+        stopVoice()
         val ic = ic() ?: return
         waiting = null
         // borrar justo después de una corrección automática la deshace (y esa palabra ya no se corrige)
@@ -283,6 +398,7 @@ class DotKeyboardService : InputMethodService() {
     }
 
     private fun doEnter() {
+        stopVoice()
         val ic = ic() ?: return
         lastFix = null
         val info = currentInputEditorInfo
@@ -308,6 +424,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         fun switchIme()
         /** Tocado el hueco [slot] (0, 1, 2) de la barra de sugerencias. */
         fun pick(slot: Int) {}
+        /** Tocado el micrófono (o la barra mientras se dicta). */
+        fun voice() {}
     }
 
     /**
@@ -383,6 +501,17 @@ class KeyboardView(ctx: Context) : View(ctx) {
         set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
     private var slots = arrayOf("", "", "")
     private var slotHot = -1
+    /** Micrófono a la derecha de la barra. */
+    var mic = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** 0 nada, 1 escuchando, 2 aviso (p. ej. "no te he oído"); [voiceMsg] se ve en la barra. */
+    private var voiceState = 0
+    private var voiceMsg = ""
+    /** Volumen de la voz (0..1) para la onda de puntos. */
+    var voiceLevel = 0f
+        set(v) { field = v; if (voiceState == 1) invalidate() }
+    fun voice(state: Int, msg: String) { voiceState = state; voiceMsg = msg; voiceLevel = 0f; invalidate() }
+    private val micW get() = if (mic) 52f * resources.displayMetrics.density else 0f
     private var stripDown = -1
     private val stripH get() = if (strip) 42f * resources.displayMetrics.density else 0f
 
@@ -603,8 +732,30 @@ class KeyboardView(ctx: Context) : View(ctx) {
 
     private fun drawStrip(c: Canvas) {
         if (!strip) return
-        val cw = width / 3f
         val cy = stripH / 2f + 2 * d
+        if (mic) drawMic(c, width - micW / 2f, cy, if (voiceState == 1 || stripDown == 3) accent else dim)
+        if (voiceState != 0) { // dictando: mensaje y una onda de puntos que sigue tu voz
+            val area = width - micW
+            val col = if (voiceState == 1) accent else dim
+            val dot = 2.0f * d
+            val msgW = voiceMsg.length * (DotFont.W + 1) * dot
+            drawWord(c, voiceMsg, 14 * d + msgW / 2f, cy, dot, col)
+            if (voiceState == 1) {
+                val x0 = 14 * d + msgW + 16 * d
+                val n = ((area - x0 - 10 * d) / (5 * d)).toInt().coerceAtLeast(0)
+                val t = System.nanoTime() / 1e9f
+                paint.color = col
+                for (i in 0 until n) {
+                    val amp = voiceLevel * (0.5f + 0.5f * kotlin.math.sin(t * 9f + i * 0.7f)) * stripH * 0.28f
+                    val x = x0 + i * 5 * d
+                    c.drawCircle(x, cy - amp, 1.4f * d, paint)
+                    if (amp > 2 * d) c.drawCircle(x, cy + amp, 1.4f * d, paint)
+                }
+                postInvalidateDelayed(50)
+            }
+            return
+        }
+        val cw = (width - micW) / 3f
         for (i in 0 until 3) {
             if (i == stripDown) { paint.color = keyBg; c.drawRoundRect(i * cw + 4 * d, 4 * d, (i + 1) * cw - 4 * d, stripH - 2 * d, 8 * d, 8 * d, paint) }
             if (i > 0) { paint.color = dim; paint.alpha = 90; c.drawRect(i * cw - 0.5f * d, stripH * 0.3f, i * cw + 0.5f * d, stripH * 0.75f, paint); paint.alpha = 255 }
@@ -617,6 +768,16 @@ class KeyboardView(ctx: Context) : View(ctx) {
         }
     }
 
+    /** Micrófono de puntos (7×9). */
+    private fun drawMic(c: Canvas, cx: Float, cy: Float, color: Int) {
+        val rows = arrayOf("..###..", "..###..", "..###..", "#.###.#", "#.###.#", ".#...#.", "..###..", "...#...", ".#####.")
+        val dot = 2.4f * d
+        val x0 = cx - 3 * dot; val y0 = cy - 4 * dot
+        paint.color = color
+        for (r in rows.indices) for (col in 0 until 7) if (rows[r][col] == '#')
+            c.drawCircle(x0 + col * dot, y0 + r * dot, dot * 0.42f, paint)
+    }
+
     /** Palabra letra a letra, cada una con su tilde si la lleva. */
     private fun drawWord(c: Canvas, w: String, cx: Float, cy: Float, dot: Float, color: Int) {
         val step = (DotFont.W + 1) * dot
@@ -624,7 +785,12 @@ class KeyboardView(ctx: Context) : View(ctx) {
         for (ch in w) { drawDots(c, ch.toString(), x, cy, dot, color); x += step }
     }
 
-    private fun stripSlot(x: Float, y: Float) = if (strip && y < stripH) (x / (width / 3f)).toInt().coerceIn(0, 2) else -1
+    /** Hueco de la barra bajo el dedo: 0..2 sugerencias, 3 micrófono (o toda la barra mientras se dicta). */
+    private fun stripSlot(x: Float, y: Float) = when {
+        !strip || y >= stripH -> -1
+        voiceState == 1 || (mic && x >= width - micW) -> 3
+        else -> (x / ((width - micW) / 3f)).toInt().coerceIn(0, 2)
+    }
 
     private fun keyAt(x: Float, y: Float): Key? {
         var best: Key? = null; var bestD = Float.MAX_VALUE
@@ -706,7 +872,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 stripDown = stripSlot(e.x, e.y)
                 if (stripDown >= 0) {
-                    if (slots[stripDown].isEmpty()) stripDown = -1 else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (stripDown < 3 && slots[stripDown].isEmpty()) stripDown = -1 else performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     invalidate(); return true
                 }
                 val k = keyAt(e.x, e.y) ?: return true
@@ -727,7 +893,11 @@ class KeyboardView(ctx: Context) : View(ctx) {
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (stripDown >= 0) { val sl = stripDown; stripDown = -1; invalidate(); listener?.pick(sl); return true }
+                if (stripDown >= 0) {
+                    val sl = stripDown; stripDown = -1; invalidate()
+                    if (sl == 3) listener?.voice() else listener?.pick(sl)
+                    return true
+                }
                 handler.removeCallbacks(longPress); handler.removeCallbacks(repeatDelete)
                 val k = pressed
                 pressed = null

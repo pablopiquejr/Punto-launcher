@@ -147,6 +147,38 @@ class KeyboardSuggestTest {
         assertEquals("borrar lo deshace", "vamos al zine", et.text.toString())
     }
 
+    @Test fun dictarPorVozEscribeLoQueOye() {
+        org.robolectric.Shadows.shadowOf(ctx).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // un servicio de reconocimiento de voz instalado (como el de Google)
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).addResolveInfoForIntent(
+            android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE),
+            android.content.pm.ResolveInfo().apply {
+                serviceInfo = android.content.pm.ServiceInfo().apply { packageName = "com.google.android.tts"; name = "Voz" }
+            })
+        val (_, l, et) = setup()
+        l.type("Hola")
+        l.voice()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val sr = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        val shadow = org.robolectric.Shadows.shadowOf(sr)
+        shadow.triggerOnReadyForSpeech(android.os.Bundle())
+        shadow.triggerOnPartialResults(android.os.Bundle().apply {
+            putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("qué tal"))
+        })
+        assertEquals("mientras hablas ya se ve", "Hola qué tal", et.text.toString())
+        shadow.triggerOnResults(android.os.Bundle().apply {
+            putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("qué tal estás"))
+        })
+        assertEquals("Hola qué tal estás ", et.text.toString())
+    }
+
+    @Test fun sinPermisoPideElMicro() {
+        val (svc, l, _) = setup()
+        l.voice()
+        val next = org.robolectric.Shadows.shadowOf(ctx).nextStartedActivity
+        assertEquals(VoicePermissionActivity::class.java.name, next?.component?.className)
+    }
+
     @Test fun tocarUnaSugerenciaLaEscribe() {
         val (svc, l, et) = setup()
         l.type("hol")
