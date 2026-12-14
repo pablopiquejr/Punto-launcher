@@ -1,7 +1,13 @@
-77
-7.72
+78
+7.73
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.73
+- Diario: botón grande y enmarcado GENERAR RESUMEN CON IA (y REGENERAR cuando ya hay uno). El resumen ya no se escribe solo al mirar un periodo.
+- La IA escribe en segundo plano: puedes salir de la pantalla y, al terminar, te llega una notificación con el resumen entero. Al tocarla se abre ese periodo.
+- Al cerrar la semana (lunes por la mañana), el mes o el año, el resumen se escribe solo y te llega en una notificación.
+- Para el modelo del móvil, la app le da todo masticado: elige cómo ha ido, las cosas buenas, qué mejorar, los objetivos y el cierre, y el modelo solo lo cuenta con palabras cálidas. Sale mejor y más rápido con modelos pequeños.
 
 7.72
 - Diario: el modelo de IA del móvil (Gemma 3 1B, unos 600 MB) se descarga solo al abrir el diario con WiFi. Con datos móviles te pregunta antes.

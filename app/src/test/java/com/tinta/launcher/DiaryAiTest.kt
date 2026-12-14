@@ -85,6 +85,42 @@ class DiaryAiTest {
         assertTrue(short.contains("2026-01-01") || short.contains("1"))
     }
 
+    @Test fun alModeloPequenoSeLeDaTodoMasticado() {
+        val mon = LocalDate.of(2026, 3, 2)
+        Diary.save(ctx, DiaryEntry(mon.minusDays(7), 2, "", "", "")) // semana anterior, peor
+        Diary.save(ctx, DiaryEntry(mon, 5, "Comida con mis padres", "Dormir antes", "Leer 20 páginas"))
+        Diary.save(ctx, DiaryEntry(mon.plusDays(1), 4, "Un café con Laura", "dormir antes", "Correr"))
+        Diary.save(ctx, DiaryEntry(mon.plusDays(2), 3, "Paseo al sol.", "", "Leer 20 páginas"))
+        val s = Diary.summary(ctx, Diary.Span.WEEK, mon)
+        val prev = Diary.summary(ctx, Diary.Span.WEEK, mon.minusDays(7))
+        val d = SummaryPrompt.draft(s, prev, false)
+        assertEquals("""
+            Esta semana has apuntado 3 días y en general te has sentido bien, mejor que la anterior.
+            Cosas buenas que pasaron: Comida con mis padres, Un café con Laura y Paseo al sol.
+            Algo a mejorar, sin agobios: dormir antes.
+            Objetivos para lo que viene: Leer 20 páginas y Correr.
+            Cierre: agradece todo esto y sigue así.
+        """.trimIndent(), d)
+        // lo que se le pide al modelo: solo redactarlo, sin añadir nada
+        assertTrue(SummaryPrompt.rewrite(false).contains("No añadas nada"))
+        assertTrue(SummaryPrompt.draft(s, null, true).startsWith("This week you wrote 3 days and overall you felt good."))
+    }
+
+    @Test fun elModeloDelMovilRecibeElBorradorYGeminiLasNotas() {
+        thisWeek()
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        val seen = ArrayList<String>()
+        DiaryAi.generatorForTests = fakeGenerator("Hola.", seen)
+        assertTrue(DiarySummaries.run(ctx, Diary.Span.WEEK, LocalDate.now()))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(seen.single(), seen.single().startsWith("Esta semana has apuntado"))
+        DiaryAi.setGemini(ctx, "clave", ""); DiaryAi.setMode(ctx, DiaryAi.Mode.CLOUD)
+        DiaryAi.store(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.now()), "")
+        assertTrue(DiarySummaries.run(ctx, Diary.Span.WEEK, LocalDate.now()))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(seen.last(), seen.last().startsWith("Periodo: semana"))
+    }
+
     // ------------------------------------------------------------ nube (Gemini)
     @Test fun geminiEligeElFlashMasNuevoSiElAliasNoExiste() {
         val list = """{"models":[
@@ -155,7 +191,7 @@ class DiaryAiTest {
         val end = System.currentTimeMillis() + 10_000
         while (!job.isCompleted && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
         assertEquals("Una semana con cosas buenas.", job.getCompleted().getOrThrow())
-        assertEquals(listOf(store.readyModel()!!.absolutePath, SummaryPrompt.system(false), "notas de la semana"), seen)
+        assertEquals(listOf(store.readyModel()!!.absolutePath, SummaryPrompt.rewrite(false), "notas de la semana"), seen)
         service.onDestroy()
     }
 
@@ -228,23 +264,75 @@ class DiaryAiTest {
         shot(act, "62_diario_ia_sin_modelo.png")
     }
 
+    private fun fakeGenerator(text: String, seen: MutableList<String> = ArrayList()) = object : SummaryGenerator {
+        override suspend fun generateWeeklySummary(notes: String): Result<String> { seen += notes; return Result.success(text) }
+    }
+
+    private fun click(v: View, label: String): Boolean {
+        fun find(v: View): View? = when {
+            v is DotTextView && v.text == label -> v
+            v is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+            else -> null
+        }
+        var t = find(v) ?: return false
+        // el texto va dentro del marco del botón: se pulsa el marco
+        while (!t.hasOnClickListeners() && t.parent is View) t = t.parent as View
+        return t.performClick()
+    }
+
     @Test fun pantallaConElResumenDelMovil() {
         thisWeek()
         fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
-        var asked = ""
-        DiaryAi.generatorForTests = object : SummaryGenerator {
-            override suspend fun generateWeeklySummary(notes: String): Result<String> {
-                asked = notes
-                return Result.success("Esta semana has sabido rodearte de gente que te hace bien. Dormir un poco antes te ayudaría a llegar con más energía. Para la próxima: acostarte antes de las doce dos días, leer diez minutos y repetir ese paseo. Vas por buen camino.")
-            }
-        }
+        val asked = ArrayList<String>()
+        DiaryAi.generatorForTests = fakeGenerator("Esta semana has sabido rodearte de gente que te hace bien. Dormir un poco antes te ayudaría a llegar con más energía. Para la próxima: acostarte antes de las doce dos días, leer diez minutos y repetir ese paseo. Vas por buen camino.", asked)
         val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
         shadowOf(Looper.getMainLooper()).idle()
-        val t = texts(act.window.decorView)
-        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL") && t.contains("REGENERAR RESUMEN IA >"))
+        // no se escribe solo al mirar: hay un botón grande
+        assertTrue(asked.isEmpty())
+        var t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.contains("GENERAR RESUMEN CON IA"))
+        shot(act, "62b_diario_ia_boton.png")
+        assertTrue(click(act.window.decorView, "GENERAR RESUMEN CON IA"))
+        shadowOf(Looper.getMainLooper()).idle()
+        t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL") && t.contains("REGENERAR RESUMEN CON IA"))
         assertTrue(t.any { it.startsWith("Esta semana has sabido") })
-        assertTrue(asked.contains("Paseo con amigos"))
+        assertTrue(asked.single().contains("Paseo con amigos"))
+        // y llega la notificación con el resumen entero
+        val n = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java)).allNotifications
+            .single { it.extras.getString(android.app.Notification.EXTRA_TITLE)?.startsWith("Resumen de tu semana") == true }
+        assertTrue(n.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString().startsWith("Esta semana has sabido"))
         shot(act, "63_diario_ia_local.png")
+        // regenerar pide otro
+        assertTrue(click(act.window.decorView, "REGENERAR RESUMEN CON IA"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, asked.size)
+    }
+
+    @Test fun alCerrarLaSemanaSeEscribeSoloYAvisa() {
+        assertEquals(listOf(Diary.Span.WEEK), DiarySummaries.closed(LocalDate.of(2026, 3, 8)))
+        assertEquals(listOf(Diary.Span.MONTH), DiarySummaries.closed(LocalDate.of(2026, 3, 31)))
+        assertEquals(listOf(Diary.Span.WEEK, Diary.Span.MONTH, Diary.Span.YEAR), DiarySummaries.closed(LocalDate.of(2023, 12, 31)))
+        assertTrue(DiarySummaries.closed(LocalDate.of(2026, 3, 4)).isEmpty())
+        week() // lunes 2 y martes 3 de marzo de 2026
+        val js = ctx.getSystemService(android.app.job.JobScheduler::class.java)
+        // sin modelo no se programa nada
+        DiarySummaries.scheduleClosed(ctx, LocalDate.of(2026, 3, 9)); assertTrue(js.allPendingJobs.isEmpty())
+        DiaryAi.generatorForTests = fakeGenerator("Una semana con cariño.")
+        DiarySummaries.scheduleClosed(ctx, LocalDate.of(2026, 3, 9))
+        val job = js.allPendingJobs.single()
+        assertEquals("WEEK", job.extras.getString(DiarySummaries.EXTRA_SPAN))
+        assertEquals("2026-03-08", job.extras.getString(DiarySummaries.EXTRA_DAY))
+        // el trabajo escribe el resumen, lo guarda y avisa
+        var finished = false
+        assertTrue(DiarySummaries.runJob(ctx, job.extras) { finished = true })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(finished)
+        assertEquals("Una semana con cariño.", DiaryAi.cached(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.of(2026, 3, 8))))
+        val n = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java)).allNotifications.single()
+        assertEquals("Resumen de tu semana · 2/3 – 8/3", n.extras.getString(android.app.Notification.EXTRA_TITLE))
+        // ya escrito: no se vuelve a programar
+        js.cancelAll(); DiarySummaries.scheduleClosed(ctx, LocalDate.of(2026, 3, 9)); assertTrue(js.allPendingJobs.isEmpty())
     }
 
     // ------------------------------------------------------------ descargar con solo el enlace

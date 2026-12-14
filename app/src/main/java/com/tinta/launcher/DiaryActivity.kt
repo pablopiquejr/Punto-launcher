@@ -21,11 +21,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import java.time.LocalDate
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 /**
  * Diario de bienestar: al final del día apuntas cómo te has sentido y tres cosas (agradecido, a mejorar,
@@ -62,6 +57,12 @@ class DiaryActivity : Activity() {
         val asked = intent?.getStringExtra(Diary.EXTRA_DATE)?.let { try { LocalDate.parse(it) } catch (_: Exception) { null } }
         load(asked?.takeIf { !it.isAfter(LocalDate.now()) } ?: LocalDate.now())
         spanDay = startDay(span)
+        // desde la notificación de un resumen se abre ese periodo
+        intent?.getStringExtra(DiarySummaries.EXTRA_SPAN)?.let { n -> Diary.Span.entries.firstOrNull { it.name == n } }?.let { sp ->
+            span = sp
+            intent?.getStringExtra(DiarySummaries.EXTRA_DAY)?.let { try { LocalDate.parse(it) } catch (_: Exception) { null } }?.let { spanDay = it }
+        }
+        DiarySummaries.listeners.add(onSummary)
         build()
         Diary.schedule(this)
         autoModel()
@@ -202,17 +203,12 @@ class DiaryActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- resumen con IA
-    /** Resumen pedido en este momento (para no pintar uno que ya no se está mirando). */
-    private var aiWanted: String? = null
-    private val aiErrors = HashMap<String, String>()
-    private val aiRunning = HashSet<String>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Al acabar un resumen en segundo plano, se repinta la pantalla. */
+    private val onSummary: () -> Unit = { ui.post { if (!isFinishing && !isDestroyed) build() } }
     private val ui = Handler(Looper.getMainLooper())
     private var aiBox: LinearLayout? = null
     private companion object {
         const val REQ_MODEL = 41
-        /** Texto del diario que cabe en la memoria de contexto del modelo del móvil (unos 2.000 tokens). */
-        const val LOCAL_CHARS = 7000
     }
     private var polling = false
     /** Había una copia o descarga en marcha la última vez que se pintó el apartado. */
@@ -220,7 +216,7 @@ class DiaryActivity : Activity() {
 
     override fun onResume() { super.onResume(); if (aiBox != null) refreshAi() }
 
-    override fun onDestroy() { scope.cancel(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() { DiarySummaries.listeners.remove(onSummary); ui.removeCallbacksAndMessages(null); super.onDestroy() }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -381,7 +377,7 @@ class DiaryActivity : Activity() {
 
     private fun chooseMode(m: DiaryAi.Mode) {
         if (m == DiaryAi.Mode.CLOUD) { askGemini(); return }
-        DiaryAi.setMode(this, m); aiErrors.clear(); build()
+        DiaryAi.setMode(this, m); DiarySummaries.errors.clear(); build()
         if (m == DiaryAi.Mode.LOCAL && DiaryAi.store(this).readyModel() == null && !ModelJobs.busy) withData { startDownload(LocalModelStore.DEFAULT_LINK) }
     }
 
@@ -451,14 +447,30 @@ class DiaryActivity : Activity() {
             .setPositiveButton("Usar Gemini") { _, _ ->
                 DiaryAi.setGemini(this, key.text.toString(), model.text.toString())
                 if (key.text.isNotBlank()) DiaryAi.setMode(this, DiaryAi.Mode.CLOUD)
-                aiErrors.clear(); build()
+                DiarySummaries.errors.clear(); build()
             }
             .setNegativeButton("Cancelar", null).show()
     }
 
+    /** Botón grande y enmarcado, para que no haya duda de dónde se pide el resumen. */
+    private fun bigButton(t: String, enabled: Boolean, onClick: () -> Unit): View {
+        val c = if (enabled) pal.accent else pal.dim
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(px(16f), px(16f), px(16f), px(16f))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setStroke(px(2f), c); cornerRadius = dp(6f); setColor(0)
+            }
+            addView(dots(2.6f, c).apply { text = t; align = 1; fitWidth = true }, LinearLayout.LayoutParams(-1, -2))
+            if (enabled) setOnClickListener { onClick() }
+        }
+    }
+
+    private fun addBig(v: View) = box.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16f) })
+
     /**
-     * El texto del resumen: el de la IA (guardado o pidiéndolo ahora) y, si no hay IA, el sencillo.
-     * Mientras la IA escribe se ve el sencillo con un aviso; al llegar se cambia.
+     * El resumen: el de la IA si ya está escrito y, si no, el sencillo con un botón grande para pedírselo a la IA.
+     * La IA escribe en segundo plano ([DiarySummaries]) y, al acabar, llega una notificación con el resumen.
      */
     private fun aiSummary(s: Diary.Summary, prev: Diary.Summary) {
         val simple = Diary.message(s, prev)
@@ -474,47 +486,26 @@ class DiaryActivity : Activity() {
             }
             return
         }
-        val en = I18n.en
         val local = mode == DiaryAi.Mode.LOCAL
-        val sig = DiaryAi.signature(s, en, DiaryAi.author(this))
-        aiWanted = sig
+        val sig = DiaryAi.signature(s, I18n.en, DiaryAi.author(this))
         val done = DiaryAi.cached(this, sig)
+        val busy = DiarySummaries.isRunning(sig)
         if (done != null) {
             box.addView(para(if (local) "ESCRITO POR LA IA DEL MOVIL" else "ESCRITO POR GEMINI", 1.5f, pal.dim, 16f), LinearLayout.LayoutParams(-1, -2))
             box.addView(para(done, 2f, pal.fg, 8f, raw = true), LinearLayout.LayoutParams(-1, -2))
-            box.addView(dots(2f, pal.dim).apply {
-                text = "REGENERAR RESUMEN IA >"; color = pal.accent; setPadding(0, px(12f), 0, px(4f))
-                setOnClickListener { DiaryAi.store(this@DiaryActivity, sig, ""); build() }
-            })
-            return
+        } else {
+            box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            DiarySummaries.errors[sig]?.let { box.addView(para(it, 1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2)) }
         }
-        box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
-        val err = aiErrors[sig]
-        if (err != null) {
-            box.addView(para(err, 1.6f, pal.dim, 10f), LinearLayout.LayoutParams(-1, -2))
-            box.addView(dots(1.8f, pal.accent).apply {
-                text = "REINTENTAR >"; setPadding(0, px(10f), 0, px(4f))
-                setOnClickListener { aiErrors.remove(sig); build() }
+        when {
+            busy -> {
+                addBig(bigButton("ESCRIBIENDO EL RESUMEN…", false) {})
+                box.addView(para(if (local) "Puede tardar un minuto. Puedes salir: te llega una notificación con el resumen."
+                    else "Te llega una notificación con el resumen.", 1.5f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
+            }
+            else -> addBig(bigButton(if (done != null) "REGENERAR RESUMEN CON IA" else "GENERAR RESUMEN CON IA", true) {
+                DiarySummaries.run(this, span, spanDay)
             })
-            return
-        }
-        box.addView(para(if (local) "LA IA DEL MOVIL ESTA ESCRIBIENDO EL RESUMEN… PUEDE TARDAR UN MINUTO" else "LA IA ESTA ESCRIBIENDO EL RESUMEN…",
-            1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2))
-        runAi(s, prev, sig, en, local)
-    }
-
-    private fun runAi(s: Diary.Summary, prev: Diary.Summary, sig: String, en: Boolean, local: Boolean) {
-        if (sig in aiRunning) return
-        val gen = DiaryAi.generator(this, en) ?: return
-        aiRunning.add(sig)
-        // a un modelo pequeño se le da menos texto (su memoria de contexto es corta)
-        val notes = SummaryPrompt.notes(s, prev, en, if (local) LOCAL_CHARS else Int.MAX_VALUE)
-        scope.launch {
-            val result = gen.generateWeeklySummary(notes)
-            aiRunning.remove(sig)
-            result.onSuccess { DiaryAi.store(this@DiaryActivity, sig, it) }
-            result.onFailure { aiErrors[sig] = DiaryAi.errorText(it) }
-            if (!isFinishing && !isDestroyed && aiWanted == sig) build()
         }
     }
 

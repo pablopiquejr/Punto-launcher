@@ -67,6 +67,72 @@ object SummaryPrompt {
         return head.toString() + pick.joinToString("") { lines[it] }
     }
 
+    // ------------------------------------------------------------ modelo pequeño del móvil
+    /*
+     * Un modelo de 1B no sabe resumir bien un diario entero. Así que la app le da todo hecho:
+     * elige lo que hay que decir (cómo ha ido, lo bueno, qué mejorar, objetivos y un cierre) y lo escribe en un borrador.
+     * El modelo solo tiene que contarlo con palabras cálidas y naturales: no piensa, solo redacta.
+     */
+
+    /** Instrucciones para el modelo pequeño: reescribir el borrador, sin añadir nada. */
+    fun rewrite(en: Boolean): String = if (en) """
+        Rewrite the notes below as one short, warm message to a friend, speaking to them as "you".
+        One paragraph, 4 to 6 sentences, in English. Keep the same order.
+        Use only what the notes say. Do not add anything. No lists, no emojis, no titles.
+    """.trimIndent() else """
+        Reescribe las notas de abajo como un mensaje corto y cariñoso para un amigo, hablándole de tú.
+        Un solo párrafo, de 4 a 6 frases, en español. Mantén el mismo orden.
+        Usa solo lo que dicen las notas. No añadas nada. Sin listas, sin emojis, sin títulos.
+    """.trimIndent()
+
+    /** El borrador ya masticado: frases cortas con lo que hay que decir, en orden. */
+    fun draft(s: Diary.Summary, prev: Diary.Summary?, en: Boolean): String {
+        fun c(t: String, n: Int = 70) = t.replace('\n', ' ').trim().trimEnd('.').let { if (it.length > n) it.take(n).trimEnd() + "…" else it }
+        fun join(xs: List<String>) = when (xs.size) {
+            0 -> ""; 1 -> xs[0]
+            else -> xs.dropLast(1).joinToString(", ") + (if (en) " and " else " y ") + xs.last()
+        }
+        fun distinct(es: List<String>) = es.map { c(it) }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+        val fem = s.span == Diary.Span.WEEK
+        val period = when (s.span) {
+            Diary.Span.WEEK -> if (en) "this week" else "esta semana"
+            Diary.Span.MONTH -> if (en) "this month" else "este mes"
+            Diary.Span.YEAR -> if (en) "this year" else "este año"
+        }
+        val avg = s.average
+        val mood = Diary.moodName(Math.round(avg).coerceIn(1, 5)).lowercase()
+        val moodEn = mapOf("mal" to "bad", "regular" to "so-so", "normal" to "okay", "bien" to "good", "genial" to "great")[mood] ?: mood
+        val many = if (s.span == Diary.Span.WEEK) 3 else 4
+        val good = distinct(s.grateful.sortedWith(compareByDescending<DiaryEntry> { it.mood }.thenByDescending { it.date }).map { it.grateful }).take(many)
+        val improve = distinct(s.improve.sortedByDescending { it.date }.map { it.improve }).take(2)
+        val goals = distinct(s.goals.sortedByDescending { it.date }.map { it.goal }).take(3)
+        val out = ArrayList<String>()
+        // 1. cómo ha ido
+        var how = if (en) "${period.replaceFirstChar { it.uppercase() }} you wrote ${s.days} ${if (s.days == 1) "day" else "days"} and overall you felt $moodEn"
+            else "${period.replaceFirstChar { it.uppercase() }} has apuntado ${s.days} ${if (s.days == 1) "día" else "días"} y en general te has sentido $mood"
+        if (prev != null && prev.days > 0) {
+            val d = avg - prev.average
+            val last = if (en) "the previous one" else if (fem) "la anterior" else "el anterior"
+            if (d >= 0.5f) how += if (en) ", better than $last" else ", mejor que $last"
+            else if (d <= -0.5f) how += if (en) ", a bit worse than $last" else ", algo peor que $last"
+        }
+        out += "$how."
+        // 2. lo bueno
+        if (good.isNotEmpty()) out += (if (en) "Good things that happened: " else "Cosas buenas que pasaron: ") + join(good) + "."
+        // 3. qué mejorar, sin juzgar
+        if (improve.isNotEmpty()) out += (if (en) "Something to improve, calmly: " else "Algo a mejorar, sin agobios: ") + join(improve) + "."
+        // 4. objetivos
+        if (goals.isNotEmpty()) out += (if (en) "Goals for what's next: " else "Objetivos para lo que viene: ") + join(goals) + "."
+        // 5. cierre, según cómo ha ido
+        out += when {
+            avg >= 4f -> if (en) "Closing: be grateful for all this and keep going like this." else "Cierre: agradece todo esto y sigue así."
+            avg >= 3f -> if (en) "Closing: ordinary days count too; step by step." else "Cierre: los días normales también cuentan; paso a paso."
+            else -> if (en) "Closing: hard days pass, the good things are still there and what's next can be better."
+                else "Cierre: los días difíciles pasan, lo bueno sigue ahí y lo que viene puede ser mejor."
+        }
+        return out.joinToString("\n")
+    }
+
     /** Quita el markdown que a veces se cuela (la pantalla lo pinta en letra de puntos). */
     fun clean(t: String) = t.replace(Regex("[*_#`]+"), "").replace(Regex("[ \\t]+"), " ")
         .replace(Regex("\\n{3,}"), "\n\n").lines().joinToString("\n") { it.trim() }.trim()

@@ -330,7 +330,7 @@ object Diary {
 class DiaryReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) {
-            Diary.ACTION_MORNING -> Diary.morning(ctx)
+            Diary.ACTION_MORNING -> { Diary.morning(ctx); DiarySummaries.scheduleClosed(ctx) }
             Diary.ACTION_REPOST -> Diary.refresh(ctx, alert = false)
             else -> Diary.evening(ctx)
         }

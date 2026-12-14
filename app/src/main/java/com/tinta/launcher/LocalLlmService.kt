@@ -77,7 +77,7 @@ class LocalLlmService : Service() {
 
         /** Contexto total (notas + respuesta). Las notas se recortan para que quepan ([SummaryPrompt.notes]). */
         const val MAX_TOKENS = 4096
-        const val MAX_OUTPUT = 700
+        const val MAX_OUTPUT = 400
 
         /** Solo para pruebas: sustituye al modelo real (Robolectric no puede cargar sus librerías nativas). */
         @JvmStatic var runnerForTests: ((String, String, String, String) -> String)? = null

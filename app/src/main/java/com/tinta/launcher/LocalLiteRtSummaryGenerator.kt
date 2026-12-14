@@ -18,6 +18,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Modo privado: el resumen lo escribe un modelo guardado en el propio móvil. No se conecta a internet.
+ * Recibe el borrador ya masticado ([SummaryPrompt.draft]) y solo lo redacta en lenguaje natural.
  * El trabajo pesado se hace en [LocalLlmService], en otro proceso; aquí solo se le pide y se espera la respuesta.
  */
 class LocalLiteRtSummaryGenerator(
@@ -30,7 +31,7 @@ class LocalLiteRtSummaryGenerator(
     override suspend fun generateWeeklySummary(notes: String): Result<String> {
         val model = store.readyModel() ?: return Result.failure(AiError(AiError.NO_MODEL, "sin modelo"))
         return try {
-            val text = withTimeout(TIMEOUT_MS) { ask(model.absolutePath, SummaryPrompt.system(en), notes) }
+            val text = withTimeout(TIMEOUT_MS) { ask(model.absolutePath, SummaryPrompt.rewrite(en), notes) }
             val clean = SummaryPrompt.clean(text)
             if (clean.isBlank()) Result.failure(AiError(AiError.LOCAL, "respuesta vacía")) else Result.success(clean)
         } catch (e: CancellationException) {

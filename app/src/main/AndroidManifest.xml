@@ -104,6 +104,8 @@
             android:windowSoftInputMode="stateAlwaysHidden"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode" />
         <!-- el modelo del diario corre en un proceso aparte: si se queda sin memoria, el inicio no se cierra -->
+        <!-- escribe el resumen con IA de la semana, el mes o el año que se acaba de cerrar -->
+        <service android:name=".DiarySummaryJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name=".LocalLlmService" android:process=":ia" android:exported="false"/>
         <service android:name=".BlockerService" android:exported="false"
             android:foregroundServiceType="specialUse">
