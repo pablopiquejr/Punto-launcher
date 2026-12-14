@@ -1,7 +1,13 @@
-72
-7.67
+73
+7.68
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.68
+- Diario: las caritas van en orden de más triste a más contenta (mal, regular, normal, bien, genial) y son las mismas que en el Glyph.
+- Diario: lo que escribes se ve con la letra de puntos, con cursor mientras escribes.
+- Diario: el resumen trae un mensaje según cómo ha ido. Si ha ido bien, te invita a agradecer lo bueno y te recuerda un momento concreto. Si ha costado, te da ánimo, te recuerda algo bueno que pasó y tu paso para estar mejor. También compara con el periodo anterior y celebra la constancia.
+- Nuevo juguete del Glyph: ANIMO. Tócalo hasta tu carita de hoy y se apunta solo en el diario. Por la noche el aviso te pide añadir lo que agradeces, lo que mejorarías y lo que quieres conseguir.
 
 7.67
 - Nuevo: Diario de bienestar. Cada día apuntas cómo te has sentido (5 caritas), algo por lo que estar agradecido, algo que podrías haber mejorado y algo que quieres conseguir.

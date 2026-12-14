@@ -43,13 +43,28 @@ object Glyph {
         Toy(8, "CRONOMETRO", "Toca: empezar, parar y volver a cero."),
         Toy(9, "NIVEL", "Burbuja para ver si algo esta recto."),
         Toy(10, "MASCOTA", "Un animalito con emociones: te saluda al desbloquear, reacciona al tocarlo y hace su sonido."),
+        Toy(11, "ANIMO", "Toca hasta tu carita de hoy, de mal a genial. Se apunta en el diario y por la noche te recuerda añadir el resto."),
     )
+    /** Carita del ánimo (1 mal … 5 genial, 0 sin elegir) en una matriz de 25×25: la usan el Glyph y el diario. */
+    internal fun drawMood(m: Mat, k: Int, closed: Boolean = false) {
+        val l = if (k == 0) 0.35f else 1f
+        if (closed) { m.line(6.5f, 9f, 10.5f, 9f, l); m.line(13.5f, 9f, 17.5f, 9f, l) }
+        else { m.disc(8.5f, 9f, 1.6f, l); m.disc(15.5f, 9f, 1.6f, l) }
+        when (k) {
+            1 -> { m.line(6f, 6.5f, 10f, 5f, l); m.line(18f, 6.5f, 14f, 5f, l); m.arc(12f, 22f, 6f, 215f, 325f, l) } // MAL: cejas caídas y boca muy abajo
+            2 -> m.arc(12f, 26f, 9f, 240f, 300f, l)            // REGULAR: un poco hacia abajo
+            3 -> m.line(8f, 17f, 16f, 17f, l)                   // NORMAL: recta
+            4 -> m.arc(12f, 7f, 10f, 62f, 118f, l)              // BIEN: sonrisa suave
+            5 -> { m.arc(12f, 11f, 7f, 20f, 160f, l); m.line(5.4f, 13.4f, 18.6f, 13.4f, l) } // GENIAL: sonrisa abierta
+            else -> { m.line(9f, 17f, 15f, 17f, l); m.disc(12f, 21.5f, 0.9f, 0f) }
+        }
+    }
     /** Animales de la mascota (el perro es un shiba inu). */
     val pets = listOf("SHIBA", "GATO", "CONEJO", "POLLITO", "PANDA", "PINGUINO")
 }
 
 /** Lienzo de N×N niveles: 0 apagado, 0..1 brillo, ≥ 2 en color de acento. */
-private class Mat(val n: Int) {
+internal class Mat(val n: Int) {
     val v = FloatArray(n * n)
     val c = (n - 1) / 2f
     fun clear() = v.fill(0f)
@@ -168,6 +183,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             4 -> { result = (result + 1 + rnd.nextInt(FACES.size - 1)) % FACES.size; label = FACES[result]; t0 = now() }
             5 -> if (!busy) { bottleFrom = bottleTo % 360f; bottleTo = bottleFrom + 720f + rnd.nextFloat() * 720f; t0 = now(); label = "" }
             10 -> petTap()
+            11 -> moodTap()
             8 -> {
                 when {
                     swRun -> { swAcc += now() - swStart; swRun = false }
@@ -195,7 +211,10 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
         context.getSystemService(SensorManager::class.java)?.unregisterListener(this); sensorOn = false
         LedGrid.forget(this)
     }
-    override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); updateSensor() }
+    override fun onWindowVisibilityChanged(v: Int) {
+        super.onWindowVisibilityChanged(v); updateSensor()
+        if (v == VISIBLE && toy == 11) { moodDay = null; invalidate() } // puede haber cambiado en el diario
+    }
     override fun onVisibilityChanged(changed: View, v: Int) { super.onVisibilityChanged(changed, v); if (isAttachedToWindow) updateSensor() }
     override fun onSensorChanged(e: SensorEvent) {
         // suavizado para que la burbuja no tiemble
@@ -258,7 +277,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             LedGrid.setMask(this, HashSet(claimed))
             LedGrid.drawn(this, loc[0], loc[1], if (shown) vis else null)
         }
-        if (isShown) postInvalidateDelayed(if (animating) 40L else if (toy in 6..9 || toy == 4) 250L else 1000L)
+        if (isShown) postInvalidateDelayed(if (animating) 40L else if (toy in 6..9 || toy == 4 || toy == 11) 250L else 1000L)
     }
 
     private fun blend(a: Int, b: Int, t: Float): Int {
@@ -280,6 +299,7 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
             7 -> { battery(); false }
             8 -> { stopwatch(); swRun }
             9 -> { level(); false }
+            11 -> { moodFace(); s < 0.4f }
             else -> { petFace(s); true }
         }
     }
@@ -737,6 +757,49 @@ class GlyphView(ctx: Context) : View(ctx), SensorEventListener {
     }
 
     // ---------- nivel de burbuja
+    // ---------- ánimo del día (diario de bienestar)
+    private var moodDay: java.time.LocalDate? = null
+    private var moodNow = 0
+    private val moodHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saveMood = Runnable {
+        try { Diary.setMood(context, java.time.LocalDate.now(), moodNow) } catch (_: Exception) { }
+    }
+
+    /** El ánimo de hoy, leído del diario (una vez por día o al volver a la pantalla). */
+    private fun todayMood(): Int {
+        val today = java.time.LocalDate.now()
+        if (moodDay != today) {
+            moodDay = today
+            moodNow = try { Diary.get(context, today)?.mood ?: 0 } catch (_: Exception) { 0 }
+        }
+        return moodNow
+    }
+
+    private fun moodTap() {
+        moodNow = todayMood() % 5 + 1 // de mal a genial y vuelta a empezar
+        t0 = now()
+        // se guarda cuando dejas de tocar, para no apuntar cada paso
+        moodHandler.removeCallbacks(saveMood); moodHandler.postDelayed(saveMood, 1200)
+    }
+
+    /** Carita de 1 (mal) a 5 (genial); sin elegir aún, una carita tenue que pregunta. */
+    private fun moodFace() {
+        val k = todayMood()
+        label = if (k == 0) "¿COMO ESTAS?" else Diary.moodName(k)
+        Glyph.drawMood(m, k, blink() && k >= 3)
+        val s = since()
+        if (s < 0.4f) { // pequeño salto al cambiar
+            val dy = (2f * sin(PI.toFloat() * s / 0.4f)).toInt()
+            if (dy > 0) {
+                val copy = m.v.copyOf(); m.clear()
+                for (y in 0 until N) for (x in 0 until N) if (y + dy < N) m.v[y * N + x] = copy[(y + dy) * N + x]
+            }
+        }
+    }
+
+    /** Solo para pruebas. */
+    internal fun moodForTests() = todayMood()
+
     private fun level() {
         val c = m.c
         m.line(c, 2f, c, 22f, 0.2f, 0.4f); m.line(2f, c, 22f, c, 0.2f, 0.4f)

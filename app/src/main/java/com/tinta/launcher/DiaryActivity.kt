@@ -181,20 +181,39 @@ class DiaryActivity : Activity() {
         box.addView(para("Todo se guarda solo en este móvil.", 1.5f, pal.dim, 18f), LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun field(value: String, onChange: (String) -> Unit) = EditText(this).apply {
-        setText(value)
-        setTextColor(pal.fg); setHintTextColor(pal.dim)
-        typeface = android.graphics.Typeface.MONOSPACE
-        textSize = 16f
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        minLines = 1; maxLines = 6
-        hint = I18n.tr("Escribe aquí…")
-        backgroundTintList = android.content.res.ColorStateList.valueOf(pal.dim)
-        addTextChangedListener(object : TextWatcher {
+    /**
+     * Campo de texto con la letra de puntos: un EditText invisible recibe el teclado (como el buscador del inicio)
+     * y encima se ve lo escrito en puntos, con un cursor «_» mientras escribes.
+     */
+    private fun field(value: String, onChange: (String) -> Unit): View {
+        val frame = android.widget.FrameLayout(this)
+        val shown = para("", 2f, pal.fg, raw = true).apply { setPadding(0, px(6f), 0, px(8f)); lineGap = 4 }
+        val line = View(this).apply { setBackgroundColor(pal.dim); alpha = 0.6f }
+        val edit = EditText(this).apply {
+            setText(value)
+            alpha = 0f; background = null; isCursorVisible = false; textSize = 10f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        fun render() {
+            val t = edit.text.toString()
+            val focused = edit.hasFocus()
+            shown.color = if (t.isEmpty() && !focused) pal.dim else pal.fg
+            shown.text = when { focused -> t + "_"; t.isEmpty() -> I18n.tr("Escribe aquí…"); else -> t }
+            line.setBackgroundColor(if (focused) pal.accent else pal.dim)
+        }
+        edit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { onChange(s?.toString() ?: "") }
+            override fun afterTextChanged(s: Editable?) { onChange(s?.toString() ?: ""); render() }
         })
+        // lo que ves es el final del texto: el cursor siempre va al final
+        edit.setOnFocusChangeListener { _, f -> if (f) edit.setSelection(edit.text.length); render() }
+        edit.setOnClickListener { edit.setSelection(edit.text.length) }
+        render()
+        frame.addView(shown, android.widget.FrameLayout.LayoutParams(-1, -2))
+        frame.addView(edit, android.widget.FrameLayout.LayoutParams(-1, -1))
+        frame.addView(line, android.widget.FrameLayout.LayoutParams(-1, px(1.5f), Gravity.BOTTOM))
+        return frame
     }
 
     private fun save() {
@@ -233,9 +252,12 @@ class DiaryActivity : Activity() {
 
         box.addView(MoodChart(this, s.bars(), pal), LinearLayout.LayoutParams(-1, px(118f)).apply { topMargin = px(6f) })
         if (s.days == 0) {
-            box.addView(para("Aún no hay días apuntados en este periodo.", 1.8f, pal.dim, 14f), LinearLayout.LayoutParams(-1, -2))
+            box.addView(para(Diary.message(s, null), 2f, pal.dim, 14f, raw = true), LinearLayout.LayoutParams(-1, -2))
             return
         }
+        // unas palabras según cómo ha ido (no solo datos)
+        val prev = Diary.summary(this, span, Diary.shift(span, spanDay, -1))
+        box.addView(para(Diary.message(s, prev), 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
         val avg = Math.round(s.average)
         box.addView(dots(3.2f, pal.fg).apply {
             raw = true; text = I18n.tr("MEDIA") + ": " + I18n.tr(Diary.moodName(avg)); setPadding(0, px(16f), 0, 0)
@@ -265,34 +287,20 @@ class DiaryActivity : Activity() {
 /** Carita de puntos del ánimo (1 mal … 5 genial). */
 class MoodFace(ctx: Context, private val mood: Int, private val pal: Palette, private val selected: Boolean) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    companion object {
-        // 9×9: ojos y boca de cada ánimo
-        private val MOUTHS = listOf(
-            listOf("..#####..", ".#.....#.", "#.......#"),   // mal
-            listOf("...###...", "..#...#..", "........."),   // regular
-            listOf(".........", ".#######.", "........."),   // normal
-            listOf("#.......#", ".#.....#.", "..#####.."),   // bien
-            listOf("#########", ".#.....#.", "..#####.."),   // genial
-        )
-    }
+    private val mat = Mat(25).also { Glyph.drawMood(it, mood) }
     override fun onDraw(c: Canvas) {
-        val dot = minOf(width, height) / 11f
-        val x0 = (width - 9 * dot) / 2f + dot / 2; val y0 = (height - 9 * dot) / 2f + dot / 2
-        paint.color = if (selected) pal.accent else pal.dim
-        val rows = Array(9) { CharArray(9) { '.' } }
-        // contorno redondo
-        for (r in 0 until 9) for (col in 0 until 9) {
-            val dx = col - 4; val dy = r - 4
-            val dd = dx * dx + dy * dy
-            if (dd in 14..20) rows[r][col] = '#'
+        // la misma carita que en el Glyph, en una matriz redonda de 25×25
+        val n = 25
+        val p = minOf(width, height) / n.toFloat()
+        val x0 = (width - n * p) / 2f; val y0 = (height - n * p) / 2f
+        val on = if (selected) pal.accent else pal.fg
+        for (y in 0 until n) for (x in 0 until n) {
+            if (Math.hypot((x - 12).toDouble(), (y - 12).toDouble()) > 12.3) continue
+            val lit = mat.v[y * n + x] > 0f
+            paint.color = if (lit) on else pal.ghost
+            paint.alpha = if (lit) (if (selected) 255 else 170) else 255
+            c.drawCircle(x0 + x * p + p / 2, y0 + y * p + p / 2, p * (if (lit) 0.46f else 0.34f), paint)
         }
-        rows[3][3] = '#'; rows[3][5] = '#'
-        MOUTHS[mood - 1].forEachIndexed { i, line ->
-            val r = 5 + i
-            for (col in 2..6) if (line[col] == '#') rows[r][col] = '#'
-        }
-        for (r in 0 until 9) for (col in 0 until 9) if (rows[r][col] == '#')
-            c.drawCircle(x0 + col * dot, y0 + r * dot, dot * (if (selected) 0.42f else 0.36f), paint)
     }
 }
 
