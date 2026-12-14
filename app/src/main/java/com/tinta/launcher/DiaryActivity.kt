@@ -5,7 +5,11 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -17,6 +21,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Diario de bienestar: al final del día apuntas cómo te has sentido y tres cosas (agradecido, a mejorar,
@@ -171,15 +180,9 @@ class DiaryActivity : Activity() {
 
         // ---- resumen con IA
         section("RESUMEN CON IA")
-        box.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(0, px(8f), 0, px(8f))
-            val prov = DiaryAi.provider(this@DiaryActivity)
-            addView(para("IA QUE ESCRIBE EL RESUMEN", 1.8f, pal.dim), LinearLayout.LayoutParams(-1, -2))
-            addView(para(if (DiaryAi.enabled(this@DiaryActivity)) prov!!.label else "NINGUNA", 3f, pal.fg, 8f), LinearLayout.LayoutParams(-1, -2))
-            addView(para("Con la clave de tu IA (Gemini es gratis; Claude, ChatGPT o Mistral también valen), la IA escribe el resumen de la semana, el mes y el año a partir de lo que apuntas.",
-                1.8f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
-            setOnClickListener { askKey() }
-        }, LinearLayout.LayoutParams(-1, -2))
+        aiBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(aiBox, LinearLayout.LayoutParams(-1, -2))
+        fillAi()
 
         // ---- aviso
         section("AVISO")
@@ -192,8 +195,9 @@ class DiaryActivity : Activity() {
                 1.8f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
             setOnClickListener { pickTime() }
         }, LinearLayout.LayoutParams(-1, -2))
-        box.addView(para(if (DiaryAi.enabled(this)) I18n.tr("Todo se guarda solo en este móvil. Para el resumen con IA se envía el texto de ese periodo a") +
-            " " + DiaryAi.provider(this)!!.company + "." else I18n.tr("Todo se guarda solo en este móvil."), 1.5f, pal.dim, 18f, raw = true), LinearLayout.LayoutParams(-1, -2))
+        box.addView(para(if (DiaryAi.mode(this) == DiaryAi.Mode.CLOUD)
+            "Todo se guarda solo en este móvil. Para el resumen con Gemini se envía a Google el texto de ese periodo."
+            else "Todo se guarda solo en este móvil.", 1.5f, pal.dim, 18f), LinearLayout.LayoutParams(-1, -2))
     }
 
     // ---------------------------------------------------------------- resumen con IA
@@ -201,24 +205,241 @@ class DiaryActivity : Activity() {
     private var aiWanted: String? = null
     private val aiErrors = HashMap<String, String>()
     private val aiRunning = HashSet<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val ui = Handler(Looper.getMainLooper())
+    private var aiBox: LinearLayout? = null
+    private companion object {
+        const val REQ_MODEL = 41
+        /** Texto del diario que cabe en la memoria de contexto del modelo del móvil (unos 2.000 tokens). */
+        const val LOCAL_CHARS = 7000
+    }
+    private var polling = false
+    /** Había una copia o descarga en marcha la última vez que se pintó el apartado. */
+    private var wasBusy = false
+
+    override fun onResume() { super.onResume(); if (aiBox != null) refreshAi() }
+
+    override fun onDestroy() { scope.cancel(); ui.removeCallbacksAndMessages(null); super.onDestroy() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_MODEL || resultCode != RESULT_OK || uri == null) return
+        importModel(uri)
+    }
+
+    private fun importModel(uri: Uri) {
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+        val store = DiaryAi.store(applicationContext)
+        ModelJobs.run { store.import(uri, it) }
+        refreshAi()
+    }
+
+    private fun pickModel() {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_MODEL)
+        } catch (_: Exception) {
+            Toast.makeText(this, I18n.tr("No hay selector de archivos"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Vuelve a pintar solo el apartado de la IA (sin tocar los campos que estás escribiendo). */
+    private fun refreshAi() {
+        val b = aiBox ?: return
+        val busy = ModelJobs.busy || DiaryAi.store(this).download()?.running == true
+        // al terminar una copia, el resumen de arriba también cambia
+        if (wasBusy && !busy) { wasBusy = false; build(); return }
+        b.removeAllViews(); fillAi()
+    }
+
+    private fun poll() {
+        if (polling) return
+        polling = true
+        ui.postDelayed({ polling = false; if (!isFinishing && !isDestroyed) refreshAi() }, 1000)
+    }
+
+    private fun aiAdd(v: View) { aiBox?.addView(v, LinearLayout.LayoutParams(-1, -2)) }
+    private fun aiLink(t: String, color: Int, onClick: () -> Unit) = aiAdd(dots(2.2f, color).apply {
+        text = t; setPadding(0, px(12f), 0, px(6f)); setOnClickListener { onClick() }
+    })
+
+    private fun bar(p: Float) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; setPadding(0, px(8f), 0, px(4f))
+        addView(View(context).apply { setBackgroundColor(pal.accent) }, LinearLayout.LayoutParams(0, px(4f), p.coerceIn(0f, 1f)))
+        addView(View(context).apply { setBackgroundColor(pal.ghost) }, LinearLayout.LayoutParams(0, px(4f), 1f - p.coerceIn(0f, 1f)))
+    }
+
+    /** Elegir modo (privado / nube / sin IA) y, en el privado, el estado del modelo. */
+    private fun fillAi() {
+        val mode = DiaryAi.mode(this)
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(4f), 0, 0) }
+        for ((m, n) in listOf(DiaryAi.Mode.LOCAL to "PRIVADO", DiaryAi.Mode.CLOUD to "NUBE", DiaryAi.Mode.OFF to "SIN IA")) {
+            chips.addView(dots(2.4f, if (m == mode) pal.accent else pal.dim).apply {
+                text = n; setPadding(0, px(8f), px(24f), px(8f))
+                setOnClickListener { chooseMode(m) }
+            })
+        }
+        aiAdd(chips)
+        when (mode) {
+            DiaryAi.Mode.LOCAL -> localModel()
+            DiaryAi.Mode.CLOUD -> {
+                aiAdd(para("La IA de Google (Gemini) escribe el resumen con tu clave. Se envía a Google el texto del periodo que miras.",
+                    1.8f, pal.dim, 8f))
+                val has = DiaryAi.geminiKey(this).isNotBlank()
+                aiAdd(para(if (has) "GEMINI · CON CLAVE" else "GEMINI · SIN CLAVE", 2.6f, if (has) pal.fg else pal.accent, 12f))
+                aiLink(if (has) "CAMBIAR CLAVE >" else "PONER CLAVE >", pal.accent) { askGemini() }
+            }
+            DiaryAi.Mode.OFF -> aiAdd(para("Sin IA: ves el resumen sencillo, hecho con tus datos.", 1.8f, pal.dim, 8f))
+        }
+    }
+
+    private fun localModel() {
+        val store = DiaryAi.store(this)
+        aiAdd(para("El modelo funciona dentro del móvil, sin internet: nada de lo que escribes sale del teléfono.", 1.8f, pal.dim, 8f))
+        val dl = store.download()
+        val copying = ModelJobs.progress
+        when {
+            copying != null -> {
+                wasBusy = true
+                aiAdd(para(I18n.tr("GUARDANDO EL MODELO…") + " ${(copying * 100).toInt()}%", 2.4f, pal.fg, 12f, raw = true))
+                aiAdd(bar(copying))
+                aiLink("CANCELAR", pal.dim) { ModelJobs.cancel(); refreshAi() }
+                poll()
+            }
+            dl != null && dl.running -> {
+                wasBusy = true
+                val mb = if (dl.total > 0) " · ${LocalModelStore.mb(dl.done)} / ${LocalModelStore.mb(dl.total)} MB" else ""
+                aiAdd(para(I18n.tr("DESCARGANDO EL MODELO…") + " ${(dl.progress * 100).toInt()}%" + mb, 2.4f, pal.fg, 12f, raw = true))
+                aiAdd(bar(dl.progress))
+                aiLink("CANCELAR", pal.dim) { store.cancelDownload(); refreshAi() }
+                poll()
+            }
+            dl != null && dl.ok -> {
+                // descargado: se pasa al almacenamiento privado
+                wasBusy = true
+                val app = DiaryAi.store(applicationContext)
+                ModelJobs.run { app.finishDownload(it) }
+                aiAdd(para("GUARDANDO EL MODELO…", 2.4f, pal.fg, 12f))
+                poll()
+            }
+            else -> {
+                if (dl != null && dl.failed) {
+                    ModelJobs.error = I18n.tr("La descarga ha fallado") + " (${dl.reason}). " +
+                        I18n.tr("Revisa la dirección. Si es un modelo Gemma de Hugging Face, acepta antes su licencia y pon tu token.")
+                    store.cancelDownload()
+                }
+                val ready = store.readyModel()
+                if (ready != null) {
+                    aiAdd(para("MODELO LISTO", 2.6f, pal.accent, 12f))
+                    aiAdd(para(store.name() + " · " + LocalModelStore.mb(ready.length()) + " MB", 1.6f, pal.fg, 6f, raw = true))
+                    aiLink("CAMBIAR MODELO >", pal.accent) { modelSource() }
+                    aiLink("BORRAR MODELO", pal.dim) { confirmDelete() }
+                } else {
+                    aiAdd(para("NO DESCARGADO", 2.6f, pal.accent, 12f))
+                    aiAdd(para("Hace falta un modelo .litertlm (de 0,5 a 3 GB), por ejemplo Gemma 3 1B de litert-community en Hugging Face. Se guarda una vez y ya funciona sin internet.",
+                        1.6f, pal.dim, 6f))
+                    aiLink("IMPORTAR ARCHIVO >", pal.accent) { pickModel() }
+                    aiLink("DESCARGAR DESDE URL >", pal.accent) { askUrl() }
+                }
+            }
+        }
+        ModelJobs.error?.let { aiAdd(para(it, 1.6f, pal.accent, 10f, raw = true)) }
+    }
+
+    private fun chooseMode(m: DiaryAi.Mode) {
+        if (m == DiaryAi.Mode.CLOUD) { askGemini(); return }
+        DiaryAi.setMode(this, m); aiErrors.clear(); build()
+        if (m == DiaryAi.Mode.LOCAL && DiaryAi.store(this).readyModel() == null && !ModelJobs.busy && DiaryAi.store(this).download() == null) {
+            Dialogs.builder(this, pal.isLight).setTitle("No hay modelo en el móvil")
+                .setMessage("Para el resumen privado hace falta un modelo .litertlm. Puedes importarlo desde un archivo del móvil o descargarlo. Mientras, ves el resumen sencillo.")
+                .setPositiveButton("Importar archivo") { _, _ -> pickModel() }
+                .setNeutralButton("Descargar") { _, _ -> askUrl() }
+                .setNegativeButton("Luego", null).show()
+        }
+    }
+
+    /** Importar otro archivo o descargar otro modelo. */
+    private fun modelSource() {
+        Dialogs.builder(this, pal.isLight).setTitle("Cambiar modelo")
+            .setPositiveButton("Importar archivo") { _, _ -> pickModel() }
+            .setNeutralButton("Descargar") { _, _ -> askUrl() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun confirmDelete() {
+        Dialogs.builder(this, pal.isLight).setTitle("Borrar modelo")
+            .setMessage("Se libera el espacio. Para volver a tener el resumen privado tendrás que importarlo otra vez.")
+            .setPositiveButton("Borrar") { _, _ -> DiaryAi.store(this).delete(); ModelJobs.error = null; build() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun edit(text: String, hint: String, secret: Boolean) = EditText(this).apply {
+        setText(text); this.hint = hint; setSingleLine()
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            (if (secret) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else InputType.TYPE_TEXT_VARIATION_URI)
+    }
+
+    private fun column(vararg vs: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(px(22f), px(8f), px(22f), 0)
+        vs.forEach { addView(it) }
+    }
+
+    private fun askUrl() {
+        val url = edit("", "https://…/modelo.litertlm", false)
+        val token = edit("", I18n.tr("Token (solo si lo pide)"), true)
+        Dialogs.builder(this, pal.isLight).setTitle("Descargar modelo")
+            .setMessage("Pega la dirección de un modelo .litertlm (por ejemplo, de huggingface.co/litert-community). Si es un modelo Gemma, antes acepta su licencia en Hugging Face y pega tu token de lectura. Solo se descarga el modelo: tu diario no se envía.")
+            .setView(column(url, token))
+            .setPositiveButton("Descargar") { _, _ ->
+                try {
+                    ModelJobs.error = null
+                    DiaryAi.store(this).startDownload(url.text.toString(), token.text.toString())
+                } catch (e: Exception) { ModelJobs.error = e.message }
+                refreshAi()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun askGemini() {
+        val key = edit(DiaryAi.geminiKey(this), "AIza…", true)
+        val model = edit(DiaryAi.geminiModel(this), I18n.tr("Modelo") + ": " + I18n.tr("el más reciente"), false)
+        Dialogs.builder(this, pal.isLight).setTitle("Gemini (Google)")
+            .setMessage("Pega tu clave de API de Gemini (gratis en aistudio.google.com). Ojo: con este modo, el texto del periodo que miras se envía a Google y, con la clave gratuita, Google puede usarlo para mejorar sus productos. El modelo puedes dejarlo vacío.")
+            .setView(column(key, model))
+            .setPositiveButton("Usar Gemini") { _, _ ->
+                DiaryAi.setGemini(this, key.text.toString(), model.text.toString())
+                if (key.text.isNotBlank()) DiaryAi.setMode(this, DiaryAi.Mode.CLOUD)
+                aiErrors.clear(); build()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
 
     /**
-     * El texto del resumen: el de Gemini si hay clave (guardado o pidiéndolo ahora) y, si no, el sencillo.
-     * Mientras Gemini escribe se ve el sencillo con un aviso; al llegar se cambia.
+     * El texto del resumen: el de la IA (guardado o pidiéndolo ahora) y, si no hay IA, el sencillo.
+     * Mientras la IA escribe se ve el sencillo con un aviso; al llegar se cambia.
      */
     private fun aiSummary(s: Diary.Summary, prev: Diary.Summary) {
         val simple = Diary.message(s, prev)
-        if (!DiaryAi.enabled(this)) {
+        val mode = DiaryAi.mode(this)
+        if (!DiaryAi.ready(this)) {
             box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            if (mode == DiaryAi.Mode.LOCAL && !ModelJobs.busy) {
+                box.addView(para("Para el resumen privado con IA hace falta importar un modelo.", 1.6f, pal.dim, 10f), LinearLayout.LayoutParams(-1, -2))
+                box.addView(dots(1.8f, pal.accent).apply {
+                    text = "IMPORTAR MODELO >"; setPadding(0, px(10f), 0, px(4f)); setOnClickListener { pickModel() }
+                })
+            }
             return
         }
         val en = I18n.en
-        val prov = DiaryAi.provider(this)!!
-        val sig = DiaryAi.signature(s, en, prov.id + DiaryAi.model(this, prov))
+        val local = mode == DiaryAi.Mode.LOCAL
+        val sig = DiaryAi.signature(s, en, DiaryAi.author(this))
         aiWanted = sig
         val done = DiaryAi.cached(this, sig)
         if (done != null) {
-            box.addView(para(I18n.tr("ESCRITO POR") + " " + prov.label, 1.5f, pal.dim, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            box.addView(para(if (local) "ESCRITO POR LA IA DEL MOVIL" else "ESCRITO POR GEMINI", 1.5f, pal.dim, 16f), LinearLayout.LayoutParams(-1, -2))
             box.addView(para(done, 2f, pal.fg, 8f, raw = true), LinearLayout.LayoutParams(-1, -2))
             box.addView(dots(1.8f, pal.dim).apply {
                 text = "OTRA VERSION >"; setPadding(0, px(10f), 0, px(4f))
@@ -236,71 +457,24 @@ class DiaryActivity : Activity() {
             })
             return
         }
-        box.addView(para("LA IA ESTA ESCRIBIENDO EL RESUMEN…", 1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2))
-        runAi(s, prev, sig, en)
+        box.addView(para(if (local) "LA IA DEL MOVIL ESTA ESCRIBIENDO EL RESUMEN… PUEDE TARDAR UN MINUTO" else "LA IA ESTA ESCRIBIENDO EL RESUMEN…",
+            1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2))
+        runAi(s, prev, sig, en, local)
     }
 
-    private fun runAi(s: Diary.Summary, prev: Diary.Summary, sig: String, en: Boolean) {
-        if (!aiRunning.add(sig)) return
-        val prompt = DiaryAi.prompt(s, prev, en)
-        Thread {
-            val result = try { Result.success(DiaryAi.generate(this, prompt)) } catch (e: Throwable) { Result.failure(e) }
-            runOnUiThread {
-                aiRunning.remove(sig)
-                result.onSuccess { DiaryAi.store(this, sig, it) }
-                result.onFailure { aiErrors[sig] = DiaryAi.errorText(it) }
-                if (!isFinishing && !isDestroyed && aiWanted == sig) build()
-            }
-        }.start()
-    }
-
-    /** Primero eliges la IA; después pegas su clave (y, si quieres, otro modelo). */
-    private fun askKey() {
-        val provs = DiaryAi.Provider.entries
-        val names = listOf(I18n.tr("Ninguna (resumen sencillo)")) + provs.map { p ->
-            p.label.lowercase().replaceFirstChar { it.uppercase() } + " (" + p.company + ")" +
-                (if (p == DiaryAi.Provider.GEMINI) " · " + I18n.tr("gratis") else "") +
-                (if (DiaryAi.key(this, p).isNotBlank()) " · " + I18n.tr("con clave") else "")
+    private fun runAi(s: Diary.Summary, prev: Diary.Summary, sig: String, en: Boolean, local: Boolean) {
+        if (sig in aiRunning) return
+        val gen = DiaryAi.generator(this, en) ?: return
+        aiRunning.add(sig)
+        // a un modelo pequeño se le da menos texto (su memoria de contexto es corta)
+        val notes = SummaryPrompt.notes(s, prev, en, if (local) LOCAL_CHARS else Int.MAX_VALUE)
+        scope.launch {
+            val result = gen.generateWeeklySummary(notes)
+            aiRunning.remove(sig)
+            result.onSuccess { DiaryAi.store(this@DiaryActivity, sig, it) }
+            result.onFailure { aiErrors[sig] = DiaryAi.errorText(it) }
+            if (!isFinishing && !isDestroyed && aiWanted == sig) build()
         }
-        val cur = DiaryAi.provider(this)?.takeIf { DiaryAi.enabled(this) }
-        Dialogs.builder(this, pal.isLight).setTitle("IA para el resumen")
-            .setSingleChoiceItems(names.toTypedArray(), if (cur == null) 0 else provs.indexOf(cur) + 1) { d, w ->
-                d.dismiss()
-                if (w == 0) { DiaryAi.configure(this, null); aiErrors.clear(); build() } else askKey(provs[w - 1])
-            }
-            .setNegativeButton("Cancelar", null).show()
-    }
-
-    private fun askKey(p: DiaryAi.Provider) {
-        fun edit(text: String, hint: String) = EditText(this).apply {
-            setText(text); this.hint = hint; setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        val key = edit(DiaryAi.key(this, p), p.keyHint)
-        val def = DiaryAi.defaultModel(p)
-        val model = edit(DiaryAi.model(this, p), I18n.tr("Modelo") + ": " + def.ifBlank { I18n.tr("el más reciente") })
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(px(22f), px(8f), px(22f), 0)
-            addView(key); addView(model)
-        }
-        val msg = StringBuilder()
-        msg.append(I18n.tr("Pega tu clave de API. Se consigue en")).append(" ").append(p.where).append(". ")
-        when (p) {
-            DiaryAi.Provider.GEMINI -> msg.append(I18n.tr("Es gratis. Con la clave gratuita, Google puede usar lo que envías para mejorar sus productos."))
-            DiaryAi.Provider.CLAUDE -> msg.append(I18n.tr("La suscripción de Claude no incluye la API: la clave se crea aparte y se paga por uso (un resumen cuesta céntimos)."))
-            DiaryAi.Provider.OPENAI -> msg.append(I18n.tr("La suscripción de ChatGPT no incluye la API: la clave se crea aparte y se paga por uso (un resumen cuesta céntimos)."))
-            DiaryAi.Provider.MISTRAL -> msg.append(I18n.tr("Tiene un plan gratuito con límites."))
-        }
-        msg.append(" ").append(I18n.tr("Cuando miras un resumen, se envía solo el texto de ese periodo. El modelo puedes dejarlo vacío para usar el predeterminado."))
-        Dialogs.builder(this, pal.isLight).setTitle(p.label.lowercase().replaceFirstChar { it.uppercase() } + " (" + p.company + ")")
-            .setMessage(msg.toString())
-            .setView(col)
-            .setPositiveButton("Guardar") { _, _ ->
-                val k = key.text.toString()
-                DiaryAi.configure(this, if (k.isBlank()) null else p, k, model.text.toString())
-                aiErrors.clear(); build()
-            }
-            .setNegativeButton("Cancelar", null).show()
     }
 
     /**

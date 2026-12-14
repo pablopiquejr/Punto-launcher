@@ -102,6 +102,8 @@
             android:taskAffinity="com.tinta.launcher.reto"
             android:windowSoftInputMode="stateAlwaysHidden"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode" />
+        <!-- el modelo del diario corre en un proceso aparte: si se queda sin memoria, el inicio no se cierra -->
+        <service android:name=".LocalLlmService" android:process=":ia" android:exported="false"/>
         <service android:name=".BlockerService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

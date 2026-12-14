@@ -1,24 +1,49 @@
 package com.tinta.launcher
 
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowStatFs
 import java.io.File
+import java.io.RandomAccessFile
 import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class DiaryAiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val calls = ArrayList<String>()
+    private val prefs get() = ctx.getSharedPreferences("tinta_diario", 0)
 
-    @Before fun clean() { File(ctx.filesDir, "diario.txt").delete(); DiaryAi.setKey(ctx, "") }
-    @After fun after() { DiaryAi.transportForTests = null; DiaryAi.setKey(ctx, ""); File(ctx.filesDir, "diario.txt").delete() }
+    @Before fun clean() {
+        File(ctx.filesDir, "diario.txt").delete(); File(ctx.filesDir, "diario_ia.json").delete()
+        prefs.edit().clear().apply(); LocalModelStore(ctx).delete()
+    }
+    @After fun after() {
+        GeminiApiSummaryGenerator.transportForTests = null; DiaryAi.generatorForTests = null; LocalLlmService.runnerForTests = null
+        clean()
+    }
 
     private fun ok(text: String) = """{"candidates":[{"content":{"parts":[{"text":"pensando...","thought":true},{"text":${org.json.JSONObject.quote(text)}}]}}]}"""
 
@@ -29,15 +54,38 @@ class DiaryAiTest {
         return Diary.summary(ctx, Diary.Span.WEEK, mon)
     }
 
-    @Test fun elPromptLlevaElDiarioYLasInstrucciones() {
-        val p = DiaryAi.prompt(week(), null, en = false)
-        assertTrue(p, p.contains("semana") && p.contains("de tú"))
-        assertTrue(p, p.contains("2026-03-02 · ánimo 5 · agradecido por: Comida con mis padres · podría mejorar: Dormir antes · quiere conseguir: Leer 20 páginas"))
-        assertTrue(p, p.contains("2026-03-03 · ánimo 2 · agradecido por: Un café con Laura\n"))
-        assertTrue(DiaryAi.prompt(week(), null, en = true).contains("Write a short reflection in English"))
+    private fun gemini(remembered: String? = null) =
+        GeminiApiSummaryGenerator("clave", "", false, remembered) { prefs.edit().putString("aiModel_gemini", it).apply() }
+
+    /** Un archivo grande sin escribir sus bytes (para que cuente como modelo). */
+    private fun fakeModel(f: File) = f.also { it.parentFile?.mkdirs(); RandomAccessFile(it, "rw").use { r -> r.setLength(LocalModelStore.MIN_SIZE + 1024) } }
+
+    // ------------------------------------------------------------ prompt
+    @Test fun elMismoPromptParaLasDosIas() {
+        val sys = SummaryPrompt.system(false)
+        for (p in listOf("1.", "2.", "3.", "4.")) assertTrue(p, sys.contains(p))
+        assertTrue(sys.contains("como máximo 3"))
+        val notes = SummaryPrompt.notes(week(), null, false)
+        assertTrue(notes.contains("Comida con mis padres")); assertTrue(notes.contains("Leer 20 páginas"))
+        assertTrue(SummaryPrompt.system(true).isNotBlank())
+        // Gemini manda las mismas instrucciones y las notas aparte
+        val body = org.json.JSONObject(gemini().body(notes))
+        assertEquals(sys, body.getJSONObject("system_instruction").getJSONArray("parts").getJSONObject(0).getString("text"))
+        assertTrue(body.toString().contains("Comida con mis padres"))
     }
 
-    @Test fun eligeElFlashMasNuevoSiElAliasNoExiste() {
+    @Test fun alModeloDelMovilSeLeDaMenosTexto() {
+        val mon = LocalDate.of(2026, 1, 1)
+        for (i in 0 until 31) Diary.save(ctx, DiaryEntry(mon.plusDays(i.toLong()), 1 + i % 5, "Cosa buena ".repeat(40) + i, "Mejorar ".repeat(30), "Objetivo ".repeat(30)))
+        val s = Diary.summary(ctx, Diary.Span.MONTH, mon)
+        assertTrue(SummaryPrompt.notes(s, null, false).length > 7000)
+        val short = SummaryPrompt.notes(s, null, false, 7000)
+        assertTrue(short.length <= 7000)
+        assertTrue(short.contains("2026-01-01") || short.contains("1"))
+    }
+
+    // ------------------------------------------------------------ nube (Gemini)
+    @Test fun geminiEligeElFlashMasNuevoSiElAliasNoExiste() {
         val list = """{"models":[
             {"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]},
             {"name":"models/gemini-3.6-flash","supportedGenerationMethods":["generateContent"]},
@@ -45,9 +93,8 @@ class DiaryAiTest {
             {"name":"models/gemini-3.6-flash-image","supportedGenerationMethods":["generateContent"]},
             {"name":"models/gemini-3.6-pro","supportedGenerationMethods":["generateContent"]},
             {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}"""
-        assertEquals(listOf("gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.6-flash-lite"), DiaryAi.pickModels(list))
-        DiaryAi.setKey(ctx, "clave")
-        DiaryAi.transportForTests = { m, url, _ ->
+        assertEquals(listOf("gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.6-flash-lite"), GeminiApiSummaryGenerator.pickModels(list))
+        GeminiApiSummaryGenerator.transportForTests = { m, url, _ ->
             calls += "$m ${url.substringAfter("v1beta/")}"
             when {
                 "gemini-flash-latest" in url -> 404 to "{}"
@@ -56,75 +103,146 @@ class DiaryAiTest {
                 else -> 500 to ""
             }
         }
-        assertEquals("Ha sido una semana bonita.\n\nGracias.", DiaryAi.generate(ctx, "hola"))
+        assertEquals("Ha sido una semana bonita.\n\nGracias.", runBlocking { gemini().generateWeeklySummary("hola") }.getOrThrow())
         assertEquals(listOf("POST models/gemini-flash-latest:generateContent", "GET models?pageSize=200", "POST models/gemini-3.6-flash:generateContent"), calls)
         // la segunda vez va directo al modelo que funcionó
-        calls.clear(); DiaryAi.generate(ctx, "otra")
+        calls.clear(); runBlocking { gemini(prefs.getString("aiModel_gemini", null)).generateWeeklySummary("otra") }
         assertEquals(listOf("POST models/gemini-3.6-flash:generateContent"), calls)
     }
 
     @Test fun claveMalaDaUnErrorClaro() {
-        DiaryAi.setKey(ctx, "mala")
-        DiaryAi.transportForTests = { _, _, _ -> 400 to """{"error":{"code":400,"message":"API key not valid","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}""" }
-        val e = try { DiaryAi.generate(ctx, "x"); null } catch (e: Exception) { e }
-        assertTrue(DiaryAi.errorText(e!!).contains("no es válida"))
+        GeminiApiSummaryGenerator.transportForTests = { _, _, _ -> 400 to """{"error":{"code":400,"message":"API key not valid","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}""" }
+        val r = runBlocking { gemini().generateWeeklySummary("x") }
+        assertTrue(DiaryAi.errorText(r.exceptionOrNull()!!).contains("no es válida"))
     }
 
-    @Test fun claudeConSuClave() {
-        DiaryAi.configure(ctx, DiaryAi.Provider.CLAUDE, "sk-ant-x")
-        assertTrue(DiaryAi.enabled(ctx))
-        var sent = ""
-        DiaryAi.transportForTests = { m, url, body ->
-            calls += "$m $url"; sent = body ?: ""
-            200 to """{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"Una semana con *mucho* cariño."}],"stop_reason":"end_turn"}"""
-        }
-        assertEquals("Una semana con mucho cariño.", DiaryAi.generate(ctx, "hola"))
-        assertEquals(listOf("POST https://api.anthropic.com/v1/messages"), calls)
-        val b = org.json.JSONObject(sent)
-        assertEquals("claude-opus-5-5", b.getString("model"))
-        assertEquals("default", b.getString("fallbacks"))
-        assertEquals("low", b.getJSONObject("output_config").getString("effort"))
-        assertFalse(b.has("temperature"))
-        // con otro modelo elegido a mano (sin respaldo automático)
-        DiaryAi.configure(ctx, DiaryAi.Provider.CLAUDE, "sk-ant-x", "claude-haiku-5-5")
-        DiaryAi.generate(ctx, "hola")
-        assertEquals("claude-haiku-5-5", org.json.JSONObject(sent).getString("model"))
-        assertFalse(org.json.JSONObject(sent).has("fallbacks"))
-        // si lo rechaza, error claro
-        DiaryAi.transportForTests = { _, _, _ -> 200 to """{"content":[],"stop_reason":"refusal"}""" }
-        val e = try { DiaryAi.generate(ctx, "x"); null } catch (e: Exception) { e }
-        assertTrue(DiaryAi.errorText(e!!).contains("no ha querido"))
+    // ------------------------------------------------------------ modo privado
+    @Test fun porDefectoEsPrivadoYSinModeloNoSaleNada() {
+        assertEquals(DiaryAi.Mode.LOCAL, DiaryAi.mode(ctx))
+        assertFalse(DiaryAi.ready(ctx))
+        GeminiApiSummaryGenerator.transportForTests = { _, _, _ -> fail("no debe salir nada a internet"); 500 to "" }
+        val gen = DiaryAi.generator(ctx, false)
+        assertTrue(gen is LocalLiteRtSummaryGenerator)
+        val e = runBlocking { gen!!.generateWeeklySummary("hola") }.exceptionOrNull()
+        assertEquals(AiError.NO_MODEL, (e as AiError).code)
+        // la nube solo con clave y eligiéndola tú
+        DiaryAi.setGemini(ctx, "clave", ""); assertEquals(DiaryAi.Mode.LOCAL, DiaryAi.mode(ctx))
+        DiaryAi.setMode(ctx, DiaryAi.Mode.CLOUD)
+        assertTrue(DiaryAi.generator(ctx, false) is GeminiApiSummaryGenerator)
+        assertTrue(DiaryAi.ready(ctx))
+        DiaryAi.setMode(ctx, DiaryAi.Mode.OFF); assertNull(DiaryAi.generator(ctx, false))
     }
 
-    @Test fun chatGptEligeElModeloMasNuevo() {
-        val list = """{"data":[{"id":"gpt-4o"},{"id":"gpt-5.2"},{"id":"gpt-5.2-mini"},{"id":"gpt-5.2-2026-03-01"},{"id":"gpt-5.2-realtime"},{"id":"o3"},{"id":"dall-e-3"}]}"""
-        assertEquals("gpt-5.2", DiaryAi.pickOpenAi(list))
-        DiaryAi.configure(ctx, DiaryAi.Provider.OPENAI, "sk-x")
-        var sent = ""
-        DiaryAi.transportForTests = { m, url, body ->
-            calls += "$m $url"; if (body != null) sent = body
-            if (m == "GET") 200 to list else 200 to """{"choices":[{"message":{"role":"assistant","content":"Bien hecho esta semana."}}]}"""
-        }
-        assertEquals("Bien hecho esta semana.", DiaryAi.generate(ctx, "hola"))
-        assertEquals("gpt-5.2", org.json.JSONObject(sent).getString("model"))
-        assertEquals(listOf("GET https://api.openai.com/v1/models", "POST https://api.openai.com/v1/chat/completions"), calls)
-        // Mistral usa su modelo predeterminado
-        DiaryAi.configure(ctx, DiaryAi.Provider.MISTRAL, "m-x"); calls.clear()
-        DiaryAi.generate(ctx, "hola")
-        assertEquals(listOf("POST https://api.mistral.ai/v1/chat/completions"), calls)
-        assertEquals("mistral-large-latest", org.json.JSONObject(sent).getString("model"))
+    @Test fun lasClavesViejasSeLimpian() {
+        prefs.edit().putString("aiProvider", "claude").putString("aiKey_claude", "sk-ant").putString("aiKey", "AIza").apply()
+        assertEquals("AIza", DiaryAi.geminiKey(ctx))
+        assertFalse(prefs.contains("aiKey_claude")); assertFalse(prefs.contains("aiProvider"))
+        assertEquals(DiaryAi.Mode.LOCAL, DiaryAi.mode(ctx))
     }
 
-    @Test fun laPantallaMuestraElResumenDeGemini() {
+    @Test fun elModeloDelMovilEscribeElResumenEnOtroProceso() {
+        val store = LocalModelStore(ctx)
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        assertNotNull(store.readyModel())
+        val seen = ArrayList<String>()
+        LocalLlmService.runnerForTests = { model, _, system, notes -> seen += model; seen += system; seen += notes; "**Una semana** con cosas buenas." }
+        // Robolectric: el bindService llega al servicio de verdad
+        val service = Robolectric.buildService(LocalLlmService::class.java).create().get()
+        shadowOf(ctx).setComponentNameAndServiceForBindService(ComponentName(ctx, LocalLlmService::class.java), service.onBind(Intent()))
+        val gen = LocalLiteRtSummaryGenerator(ctx, store, false)
+        val job = CoroutineScope(Dispatchers.Unconfined).async { gen.generateWeeklySummary("notas de la semana") }
+        val end = System.currentTimeMillis() + 10_000
+        while (!job.isCompleted && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+        assertEquals("Una semana con cosas buenas.", job.getCompleted().getOrThrow())
+        assertEquals(listOf(store.readyModel()!!.absolutePath, SummaryPrompt.system(false), "notas de la semana"), seen)
+        service.onDestroy()
+    }
+
+    @Test fun siElModeloFallaSeVeUnAvisoClaro() {
+        val e = AiError(AiError.LOCAL, "OOM")
+        assertTrue(DiaryAi.errorText(e).contains("memoria"))
+        assertTrue(DiaryAi.errorText(AiError(AiError.NO_MODEL, "")).contains("importar"))
+    }
+
+    @Test fun importarUnModelo() {
+        ShadowStatFs.registerStats(ctx.filesDir, 2_000_000, 2_000_000, 2_000_000)
+        val dir = File(ctx.cacheDir, "elegidos").apply { mkdirs() }
+        val store = LocalModelStore(ctx)
+        // otro tipo de archivo: no
+        val txt = File(dir, "notas.txt").apply { writeText("hola") }
+        assertTrue(runBlocking { store.import(Uri.fromFile(txt)) {} }.isFailure)
+        // un .litertlm demasiado pequeño: no
+        val small = File(dir, "roto.litertlm").apply { writeBytes(ByteArray(1000)) }
+        assertTrue(runBlocking { store.import(Uri.fromFile(small)) {} }.isFailure)
+        assertNull(store.readyModel())
+        // el bueno: se copia con progreso y queda listo
+        val good = fakeModel(File(dir, "gemma3-1b-it.litertlm"))
+        val progress = ArrayList<Float>()
+        val r = runBlocking { store.import(Uri.fromFile(good)) { progress += it } }
+        assertTrue(r.exceptionOrNull()?.toString() ?: "", r.isSuccess)
+        assertNotNull(store.readyModel())
+        assertEquals("gemma3-1b-it.litertlm", store.name())
+        assertTrue(progress.isNotEmpty())
+        good.delete()
+        // otro modelo cambia la firma: el resumen guardado ya no vale
         val s = week()
-        DiaryAi.setKey(ctx, "clave")
-        DiaryAi.transportForTests = { _, _, _ -> 200 to ok("Qué semana tan tuya: la comida con tus padres fue un regalo.") }
-        val prev = Diary.summary(ctx, Diary.Span.WEEK, s.from.minusDays(7))
-        val sig = DiaryAi.signature(s, false)
-        DiaryAi.store(ctx, sig, DiaryAi.generate(ctx, DiaryAi.prompt(s, prev, false)))
-        assertEquals("Qué semana tan tuya: la comida con tus padres fue un regalo.", DiaryAi.cached(ctx, sig))
-        // si cambias algo del periodo, el guardado ya no vale
-        Diary.save(ctx, DiaryEntry(s.from.plusDays(2), 4, "Paseo", "", ""))
-        assertNotEquals(sig, DiaryAi.signature(Diary.summary(ctx, Diary.Span.WEEK, s.from), false))
+        val a = DiaryAi.signature(s, false, DiaryAi.author(ctx))
+        store.delete(); assertNull(store.readyModel())
+        assertNotEquals(a, DiaryAi.signature(s, false, DiaryAi.author(ctx)))
+    }
+
+    // ------------------------------------------------------------ pantalla
+    private fun texts(v: View, out: MutableList<String> = ArrayList()): List<String> {
+        when (v) {
+            is DotParagraph -> out += v.text
+            is DotTextView -> out += v.text
+            is ViewGroup -> for (i in 0 until v.childCount) texts(v.getChildAt(i), out)
+        }
+        return out
+    }
+
+    private fun shot(act: DiaryActivity, name: String) {
+        val sv = act.window.decorView.let { d -> generateSequence(listOf(d)) { l -> l.flatMap { (it as? ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) } ?: emptyList() }.takeIf { it.isNotEmpty() } }
+            .flatten().first { it is android.widget.ScrollView } as ViewGroup }
+        val child = sv.getChildAt(0)
+        val w = 1233
+        child.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        child.layout(0, 0, w, child.measuredHeight)
+        val bmp = Bitmap.createBitmap(w, child.measuredHeight, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).apply { drawColor(0xFF000000.toInt()); child.draw(this) }
+        File("build/screens").apply { mkdirs() }.let { File(it, name) }.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun thisWeek() {
+        val today = LocalDate.now()
+        for (i in 0..3) Diary.save(ctx, DiaryEntry(today.minusDays(i.toLong()), 3 + i % 3, "Paseo con amigos $i", "Dormir antes", "Leer"))
+    }
+
+    @Test fun pantallaSinModeloPideImportarlo() {
+        thisWeek()
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.contains("PRIVADO") && t.contains("NO DESCARGADO"))
+        assertTrue(t.contains("IMPORTAR ARCHIVO >") && t.contains("DESCARGAR DESDE URL >") && t.contains("IMPORTAR MODELO >"))
+        shot(act, "62_diario_ia_sin_modelo.png")
+    }
+
+    @Test fun pantallaConElResumenDelMovil() {
+        thisWeek()
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        var asked = ""
+        DiaryAi.generatorForTests = object : SummaryGenerator {
+            override suspend fun generateWeeklySummary(notes: String): Result<String> {
+                asked = notes
+                return Result.success("Esta semana has sabido rodearte de gente que te hace bien. Dormir un poco antes te ayudaría a llegar con más energía. Para la próxima: acostarte antes de las doce dos días, leer diez minutos y repetir ese paseo. Vas por buen camino.")
+            }
+        }
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        shadowOf(Looper.getMainLooper()).idle()
+        val t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL"))
+        assertTrue(t.any { it.startsWith("Esta semana has sabido") })
+        assertTrue(asked.contains("Paseo con amigos"))
+        shot(act, "63_diario_ia_local.png")
     }
 }

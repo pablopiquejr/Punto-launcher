@@ -1,7 +1,14 @@
-75
-7.70
+76
+7.71
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.71
+- Diario: la IA del resumen ahora puede funcionar dentro del propio móvil, sin internet. Es el modo por defecto (PRIVADO): nada de lo que escribes sale del teléfono.
+- Hace falta un modelo .litertlm (por ejemplo Gemma 3 1B de litert-community en Hugging Face): se importa desde un archivo del móvil o se descarga desde una URL, con progreso. Se ve si está listo o no descargado, y se puede borrar.
+- Modo NUBE opcional: Gemini con tu clave (gratis). Solo entonces se envía a Google el texto del periodo que miras. Se quitan Claude, ChatGPT y Mistral.
+- El resumen tiene siempre la misma forma: lo bueno, qué mejorar sin juzgar, como mucho 3 objetivos y un cierre motivador pero realista.
+- El modelo corre en un proceso aparte: si al móvil le falta memoria, no se cierra el inicio. El APK pesa más (unos 21 MB) por el motor del modelo.
 
 7.70
 - Diario: el resumen de la semana, el mes y el año lo puede escribir una IA, en lenguaje natural, a partir de lo que apuntas: agradece lo bueno con detalles concretos, anima si ha costado y propone un paso pequeño.

@@ -11,9 +11,11 @@ android {
         minSdk = 26
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 75
-        versionName = System.getenv("VERSION_NAME") ?: "7.70"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 76
+        versionName = System.getenv("VERSION_NAME") ?: "7.71"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
+        // El modelo local (LiteRT-LM) trae librerías nativas: solo las de los móviles de 64 bits (todos los actuales)
+        ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "UPDATE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "pablopiquejr/Punto-launcher"}\"")
     }
     buildFeatures { buildConfig = true }
@@ -31,7 +33,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (keyFile.exists()) "punto" else "debug")
         }
     }
@@ -39,14 +41,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 }
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
 // las pruebas van en español salvo las que eligen inglés (el idioma por defecto sigue al del móvil)
 tasks.withType<Test>().configureEach { systemProperty("punto.lang", "es") }
 
 dependencies {
+    // IA en el propio móvil (resumen del diario sin que nada salga del teléfono)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
