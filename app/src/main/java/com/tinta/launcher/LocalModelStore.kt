@@ -160,8 +160,19 @@ class LocalModelStore(context: Context) {
         const val SPARE = 200L * 1024 * 1024
         fun mb(b: Long) = b / (1024 * 1024)
 
-        /** El modelo recomendado (Gemma 3 1B, unos 0,6 GB): se baja solo la primera vez, con WiFi. */
-        const val DEFAULT_LINK = "https://huggingface.co/litert-community/Gemma3-1B-IT"
+        /**
+         * El modelo recomendado: Gemma 4 E2B (unos 2,6 GB, licencia Apache 2.0). Es multilingüe y escribe
+         * mucho mejor en español que Gemma 3 1B. Se baja solo la primera vez, con WiFi.
+         */
+        const val DEFAULT_LINK = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
+        const val DEFAULT_NAME = "Gemma 4 E2B"
+        const val DEFAULT_SIZE = "2,6 GB"
+        /** El recomendado de antes (flojo en español): si es el que tienes, se cambia por el nuevo una vez. */
+        const val OLD_DEFAULT_LINK = "https://huggingface.co/litert-community/Gemma3-1B-IT"
+
+        /** ¿Es el recomendado de antes? (descargado con su enlace o importado a mano con su archivo). */
+        fun isOldDefault(link: String, name: String) =
+            link.trim().startsWith(OLD_DEFAULT_LINK, ignoreCase = true) || name.lowercase().replace("_", "-").startsWith("gemma3-1b")
 
         /** Solo para pruebas: sustituye a internet (url, token) -> (código, tamaño, contenido). */
         @JvmStatic var httpForTests: ((String, String) -> Triple<Int, Long, InputStream>)? = null
@@ -196,7 +207,9 @@ class LocalModelStore(context: Context) {
             val fs = (0 until siblings.length()).mapNotNull { i ->
                 val o = siblings.optJSONObject(i) ?: return@mapNotNull null
                 F(o.optString("rfilename"), o.optLong("size", Long.MAX_VALUE).takeIf { it > 0 } ?: Long.MAX_VALUE)
-            }.filter { it.name.endsWith(".litertlm", ignoreCase = true) && !it.name.lowercase().contains("web") }
+            }.filter { f -> f.name.endsWith(".litertlm", ignoreCase = true) &&
+                // los que son para el navegador, la GPU o el chip de un móvil concreto no valen (la app usa la CPU)
+                listOf("web", "gpu", "npu", "tensor", "g5", "qualcomm", "mediatek", "sm8").none { it in f.name.lowercase() } }
             fun score(f: F): Int { val n = f.name.lowercase()
                 return (if ("int4" in n || "q4" in n) 2 else 0) + (if ("ekv4096" in n) 1 else 0) }
             return fs.sortedWith(compareByDescending<F> { score(it) }.thenBy { it.size }).firstOrNull()?.name

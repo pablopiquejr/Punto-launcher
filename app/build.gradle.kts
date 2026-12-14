@@ -11,8 +11,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // En GitHub Actions el número de versión sube solo con cada publicación
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 81
-        versionName = System.getenv("VERSION_NAME") ?: "7.76"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 82
+        versionName = System.getenv("VERSION_NAME") ?: "7.77"
         // Repositorio del que se actualiza la app (en GitHub Actions, el propio repositorio)
         // El modelo local (LiteRT-LM) trae librerías nativas: solo las de los móviles de 64 bits (todos los actuales)
         ndk { abiFilters += "arm64-v8a" }

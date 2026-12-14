@@ -188,8 +188,29 @@ class DiaryTest {
 
     @Test fun apareceEnLaListaDeApps() {
         assertTrue(Apps.shown(ctx, android.content.ComponentName(ctx, DiaryActivity::class.java)))
+        assertTrue(Apps.shown(ctx, android.content.ComponentName(ctx, DiaryActivity.WRITE_TODAY)))
         assertFalse(Apps.shown(ctx, android.content.ComponentName(ctx, MainActivity::class.java)))
         assertTrue(Apps.shown(ctx, android.content.ComponentName("com.whatsapp", "com.whatsapp.Main")))
+    }
+
+    @Test fun escribirHoyAbreElDiaDeHoy() {
+        val today = LocalDate.now()
+        Diary.save(ctx, DiaryEntry(today, 4, "", "", ""))
+        // aunque haya un aviso pendiente de ayer, «Escribir hoy» abre hoy
+        val i = android.content.Intent().setComponent(android.content.ComponentName(ctx, DiaryActivity.WRITE_TODAY))
+            .putExtra(Diary.EXTRA_DATE, today.minusDays(1).toString())
+        val act = Robolectric.buildActivity(DiaryActivity::class.java, i).setup().get()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val sv = find(act.window.decorView)!!
+        val texts = ArrayList<String>()
+        fun walk(v: View) { if (v is DotTextView) texts += v.text; if (v is android.view.ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
+        walk(sv)
+        assertTrue(texts.toString(), texts.any { it.startsWith("HOY ·") })
+        // con el ánimo ya puesto, el teclado va al primer campo vacío
+        val edits = ArrayList<android.widget.EditText>()
+        fun eds(v: View) { if (v is android.widget.EditText) edits += v; if (v is android.view.ViewGroup) for (k in 0 until v.childCount) eds(v.getChildAt(k)) }
+        eds(sv)
+        assertTrue(edits.first().isFocused)
     }
 
     @Test fun pantallaDelDiario() {

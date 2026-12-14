@@ -1,7 +1,11 @@
-81
-7.76
+82
+7.77
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.77
+- Diario: nuevo modelo recomendado para el resumen, Gemma 4 E2B (unos 2,6 GB), mucho mejor en español. Si tienes el de antes (Gemma 3 1B), se cambia solo con WiFi (con datos te pregunta) y el viejo se borra al terminar. Mientras, sigues usando el viejo.
+- Nuevo acceso «Escribir hoy»: sale en la lista de apps como si fuera otra app, para ponerlo en el inicio. Abre siempre el día de hoy y, si ya pusiste el ánimo, el teclado en lo que te falta.
 
 7.76
 - Resumen con IA: la opción de idioma (COMO PUNTO, ESPAÑOL, INGLÉS) está ahora justo encima del botón GENERAR RESUMEN CON IA, y avisa si tus notas se van a traducir.

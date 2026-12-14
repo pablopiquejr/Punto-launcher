@@ -173,7 +173,8 @@ object Apps {
     @JvmStatic var sourceForTests: (() -> List<App>)? = null
 
     /** De Punto solo sale el diario (el launcher en sí no). */
-    fun shown(ctx: Context, cn: ComponentName) = cn.packageName != ctx.packageName || cn.className == DiaryActivity::class.java.name
+    fun shown(ctx: Context, cn: ComponentName) = cn.packageName != ctx.packageName ||
+        cn.className == DiaryActivity::class.java.name || cn.className == DiaryActivity.WRITE_TODAY
 
     fun load(ctx: Context): List<App> {
         val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }

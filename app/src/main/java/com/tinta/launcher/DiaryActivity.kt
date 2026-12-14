@@ -63,7 +63,14 @@ class DiaryActivity : Activity() {
             intent?.getStringExtra(DiarySummaries.EXTRA_DAY)?.let { try { LocalDate.parse(it) } catch (_: Exception) { null } }?.let { spanDay = it }
         }
         DiarySummaries.listeners.add(onSummary)
+        // «Escribir hoy» (el acceso directo): siempre el día de hoy y, si ya pusiste el ánimo, el teclado en lo que falta
+        val writeToday = intent?.component?.className == WRITE_TODAY
+        if (writeToday) load(LocalDate.now())
         build()
+        if (writeToday && mood > 0) firstEmpty?.let { e -> e.post {
+            e.requestFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(e, 0)
+        } }
         Diary.schedule(this)
         autoModel()
         // el aviso necesita permiso de notificaciones (Android 13+): se pide una vez
@@ -122,6 +129,7 @@ class DiaryActivity : Activity() {
     private fun shortDay(d: LocalDate) = "${days[d.dayOfWeek.value - 1].take(3)} ${d.dayOfMonth}"
 
     private fun fill() {
+        firstEmpty = null
         box.addView(dots(5f, pal.fg).apply { text = "< DIARIO"; accentChars = setOf(0); fitWidth = true; setOnClickListener { finish() } },
             LinearLayout.LayoutParams(-1, -2))
         val today = LocalDate.now()
@@ -207,8 +215,10 @@ class DiaryActivity : Activity() {
     private val onSummary: () -> Unit = { ui.post { if (!isFinishing && !isDestroyed) build() } }
     private val ui = Handler(Looper.getMainLooper())
     private var aiBox: LinearLayout? = null
-    private companion object {
-        const val REQ_MODEL = 41
+    companion object {
+        private const val REQ_MODEL = 41
+        /** El acceso directo «Escribir hoy» (activity-alias del manifiesto). */
+        const val WRITE_TODAY = "com.tinta.launcher.WriteToday"
     }
     private var polling = false
     /** Había una copia o descarga en marcha la última vez que se pintó el apartado. */
@@ -304,7 +314,7 @@ class DiaryActivity : Activity() {
     private fun withData(then: () -> Unit) {
         if (unmetered()) { then(); return }
         Dialogs.builder(this, pal.isLight).setTitle("Estás con datos móviles")
-            .setMessage("El modelo ocupa unos 600 MB. ¿Lo descargo ahora con tus datos o espero a que tengas WiFi?")
+            .setMessage(I18n.tr("El modelo ocupa unos") + " " + LocalModelStore.DEFAULT_SIZE + ". " + I18n.tr("¿Lo descargo ahora con tus datos o espero a que tengas WiFi?"))
             .setPositiveButton("Descargar con datos") { _, _ -> then() }
             .setNegativeButton("Esperar al WiFi", null).show()
     }
@@ -323,7 +333,8 @@ class DiaryActivity : Activity() {
     private fun autoModel() {
         val store = DiaryAi.store(this)
         val p = getSharedPreferences("tinta_diario", 0)
-        if (DiaryAi.mode(this) != DiaryAi.Mode.LOCAL || store.readyModel() != null || ModelJobs.busy) return
+        if (DiaryAi.mode(this) != DiaryAi.Mode.LOCAL || ModelJobs.busy) return
+        if (store.readyModel() != null) { upgradeModel(); return }
         if (p.getBoolean("autoModelTried", false)) return
         if (unmetered()) {
             p.edit().putBoolean("autoModelTried", true).apply()
@@ -332,6 +343,24 @@ class DiaryActivity : Activity() {
             // con datos se pregunta una sola vez; si prefieres esperar, se baja solo al tener WiFi
             p.edit().putBoolean("autoModelAskedData", true).apply()
             withData { p.edit().putBoolean("autoModelTried", true).apply(); startDownload(LocalModelStore.DEFAULT_LINK) }
+        }
+    }
+
+    /**
+     * Si tienes el recomendado de antes (Gemma 3 1B, flojo en español), se cambia una vez por el nuevo.
+     * Mientras se descarga sigues usando el viejo; al terminar, el nuevo lo sustituye y el viejo se borra.
+     */
+    private fun upgradeModel() {
+        val store = DiaryAi.store(this)
+        val p = getSharedPreferences("tinta_diario", 0)
+        val key = "upgraded:" + LocalModelStore.DEFAULT_LINK
+        if (p.getBoolean(key, false) || !LocalModelStore.isOldDefault(store.link(), store.name())) return
+        if (unmetered()) {
+            p.edit().putBoolean(key, true).apply()
+            startDownload(LocalModelStore.DEFAULT_LINK)
+        } else if (!p.getBoolean("$key:askedData", false)) {
+            p.edit().putBoolean("$key:askedData", true).apply()
+            withData { p.edit().putBoolean(key, true).apply(); startDownload(LocalModelStore.DEFAULT_LINK) }
         }
     }
 
@@ -357,8 +386,8 @@ class DiaryActivity : Activity() {
             else -> {
                 aiAdd(para("NO DESCARGADO", 2.6f, pal.accent, 12f))
                 if (ModelJobs.gated == null) aiAdd(para(if (unmetered())
-                    "Pulsa DESCARGAR y se baja solo el modelo recomendado (Gemma 3 1B, unos 600 MB). También puedes pegar el enlace de otro."
-                    else "El modelo recomendado (Gemma 3 1B, unos 600 MB) se baja solo cuando tengas WiFi. También puedes descargarlo ahora con datos (te lo pregunta antes) o pegar el enlace de otro.",
+                    "Pulsa DESCARGAR y se baja solo el modelo recomendado (Gemma 4 E2B, unos 2,6 GB, bueno en español). También puedes pegar el enlace de otro."
+                    else "El modelo recomendado (Gemma 4 E2B, unos 2,6 GB, bueno en español) se baja solo cuando tengas WiFi. También puedes descargarlo ahora con datos (te lo pregunta antes) o pegar el enlace de otro.",
                     1.6f, pal.dim, 6f))
                 aiLink("DESCARGAR >", pal.accent) { withData { startDownload(LocalModelStore.DEFAULT_LINK) } }
                 aiLink("PEGAR ENLACE >", pal.accent) { askUrl() }
@@ -385,7 +414,7 @@ class DiaryActivity : Activity() {
     /** Cambiar el modelo: pegar otro enlace, importar un archivo o volver al recomendado. */
     private fun modelSource() {
         Dialogs.builder(this, pal.isLight).setTitle("Cambiar modelo")
-            .setItems(arrayOf("Pegar enlace", "Importar archivo", "Usar el recomendado (Gemma 3 1B)")) { _, w ->
+            .setItems(arrayOf("Pegar enlace", "Importar archivo", "Usar el recomendado (Gemma 4 E2B)")) { _, w ->
                 when (w) { 0 -> askUrl(); 1 -> pickModel(); else -> withData { startDownload(LocalModelStore.DEFAULT_LINK) } }
             }
             .setNegativeButton("Cancelar", null).show()
@@ -544,6 +573,9 @@ class DiaryActivity : Activity() {
      * Campo de texto con la letra de puntos: un EditText invisible recibe el teclado (como el buscador del inicio)
      * y encima se ve lo escrito en puntos. Tocando en medio del texto el cursor va a ese sitio.
      */
+    /** El primer campo vacío (para «Escribir hoy»: se abre con el teclado ahí). */
+    private var firstEmpty: EditText? = null
+
     private fun field(value: String, onChange: (String) -> Unit): View {
         val frame = android.widget.FrameLayout(this)
         val shown = DotEditView(this).apply {
@@ -579,6 +611,7 @@ class DiaryActivity : Activity() {
             render()
         }
         render()
+        if (value.isBlank() && firstEmpty == null) firstEmpty = edit
         frame.addView(edit, android.widget.FrameLayout.LayoutParams(-1, -1))
         frame.addView(shown, android.widget.FrameLayout.LayoutParams(-1, -2))
         frame.addView(line, android.widget.FrameLayout.LayoutParams(-1, px(1.5f), Gravity.BOTTOM))

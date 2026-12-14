@@ -536,14 +536,46 @@ class DiaryAiTest {
         }
         val store = LocalModelStore(ctx)
         val prog = ArrayList<Float>()
-        val r = runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "") { prog += it } }
+        val r = runBlocking { store.download(LocalModelStore.OLD_DEFAULT_LINK, "") { prog += it } }
         assertTrue(r.exceptionOrNull()?.toString() ?: "", r.isSuccess)
         assertEquals("gemma3-1b-it-int4.litertlm", store.name())
-        assertEquals(LocalModelStore.DEFAULT_LINK, store.link())
+        assertEquals(LocalModelStore.OLD_DEFAULT_LINK, store.link())
         assertEquals(size, store.readyModel()!!.length())
         assertEquals(1f, prog.last())
         assertEquals(listOf("https://huggingface.co/api/models/litert-community/Gemma3-1B-IT?blobs=true ",
             "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm "), calls)
+    }
+
+    @Test fun elRecomendadoEsGemma4E2BYSeBajaDirecto() {
+        ShadowStatFs.registerStats(ctx.filesDir, 2_000_000, 2_000_000, 2_000_000)
+        val size = LocalModelStore.MIN_SIZE + 77
+        LocalModelStore.httpForTests = { url, _ ->
+            calls += url
+            if (url == "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm")
+                Triple(200, size, zeros(size)) else Triple(404, 0L, zeros(0))
+        }
+        val store = LocalModelStore(ctx)
+        // antes tenías el viejo (Gemma 3 1B, importado a mano)
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        prefs.edit().putString("modelName", "gemma3-1b-it-int4.litertlm").apply()
+        assertTrue(LocalModelStore.isOldDefault(store.link(), store.name()))
+        val r = runBlocking { store.download(LocalModelStore.DEFAULT_LINK) {} }
+        assertTrue(r.exceptionOrNull()?.toString() ?: "", r.isSuccess)
+        assertEquals(listOf(LocalModelStore.DEFAULT_LINK), calls) // enlace directo: sin preguntar a la API
+        // el nuevo sustituye al viejo (solo hay un modelo)
+        assertEquals("gemma-4-E2B-it.litertlm", store.name())
+        assertEquals(size, store.readyModel()!!.length())
+        assertEquals(listOf(LocalModelStore.FILE), File(ctx.filesDir, "models").list()!!.toList())
+        assertFalse(LocalModelStore.isOldDefault(store.link(), store.name()))
+    }
+
+    @Test fun descartaLosArchivosDeGpuONavegador() {
+        val sib = org.json.JSONArray("""[
+            {"rfilename":"gemma-4-E2B-it-web.litertlm","size":2010},
+            {"rfilename":"gemma-4-E2B-it_gpu.litertlm","size":2000},
+            {"rfilename":"gemma-4-E2B-it_Google_Tensor_G5.litertlm","size":3110},
+            {"rfilename":"gemma-4-E2B-it.litertlm","size":2590}]""")
+        assertEquals("gemma-4-E2B-it.litertlm", LocalModelStore.pickFile(sib))
     }
 
     @Test fun siPideLicenciaLoDiceYConTokenDescarga() {
@@ -557,11 +589,11 @@ class DiaryAiTest {
             }
         }
         val store = LocalModelStore(ctx)
-        val e = runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "") {} }.exceptionOrNull()
+        val e = runBlocking { store.download(LocalModelStore.OLD_DEFAULT_LINK, "") {} }.exceptionOrNull()
         assertEquals("https://huggingface.co/litert-community/Gemma3-1B-IT", (e as ModelGatedException).page)
         // con un token que no vale (licencia sin aceptar): lo mismo
-        assertTrue(runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "hf_malo") {} }.exceptionOrNull() is ModelGatedException)
-        assertTrue(runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "hf_bueno") {} }.isSuccess)
+        assertTrue(runBlocking { store.download(LocalModelStore.OLD_DEFAULT_LINK, "hf_malo") {} }.exceptionOrNull() is ModelGatedException)
+        assertTrue(runBlocking { store.download(LocalModelStore.OLD_DEFAULT_LINK, "hf_bueno") {} }.isSuccess)
         assertNotNull(store.readyModel())
     }
 
