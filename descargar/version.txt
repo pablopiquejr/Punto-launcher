@@ -1,7 +1,12 @@
-82
-7.77
+83
+7.78
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.78
+- IA del móvil: una sola opción, «Este modelo va mejor en: español / inglés».
+- El resumen sale siempre en el idioma de Punto. Si el modelo va mejor en el otro idioma, tus notas se le traducen, escribe en su idioma y el resumen se traduce de vuelta (todo dentro del móvil).
+- Ya no se detecta el idioma de cada nota.
 
 7.77
 - Diario: nuevo modelo recomendado para el resumen, Gemma 4 E2B (unos 2,6 GB), mucho mejor en español. Si tienes el de antes (Gemma 3 1B), se cambia solo con WiFi (con datos te pregunta) y el viejo se borra al terminar. Mientras, sigues usando el viejo.

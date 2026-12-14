@@ -102,6 +102,15 @@ object SummaryPrompt {
         Mantén los mismos números, una línea cada una. Escribe solo las traducciones numeradas, nada más.
     """.trimIndent()
 
+    /** Instrucciones para traducir el resumen ya escrito al idioma de Punto. */
+    fun translateText(toEn: Boolean): String = if (toEn) """
+        Translate the text below from Spanish into natural English. Keep the meaning, the tone and the second person ("you").
+        Write only the translation, nothing else.
+    """.trimIndent() else """
+        Traduce el texto de abajo del inglés al español de España, de forma natural. Mantén el sentido, el tono y la segunda persona (tú).
+        Escribe solo la traducción, nada más.
+    """.trimIndent()
+
     /** Las frases numeradas para traducir: «1. …». */
     fun numbered(phrases: List<String>) = phrases.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString("\n")
 
@@ -116,23 +125,10 @@ object SummaryPrompt {
         return original.mapIndexed { i, o -> got[i + 1] ?: o }
     }
 
-    private val ES_WORDS = setOf("de", "la", "el", "que", "y", "con", "en", "los", "las", "mi", "mis", "tu", "tus", "por", "para",
-        "un", "una", "del", "al", "me", "te", "se", "más", "muy", "antes", "después", "casa", "día", "hoy", "ayer", "no", "es", "lo")
-    private val EN_WORDS = setOf("the", "and", "with", "my", "your", "to", "of", "in", "i", "for", "before", "after", "more", "at",
-        "on", "was", "is", "it", "home", "day", "today", "yesterday", "not", "did", "had", "got", "went")
-
-    /** ¿Esta nota está en inglés? (null si no se sabe: palabras sueltas como «Correr»). */
-    fun isEnglish(t: String): Boolean? {
-        if (t.any { it in "áéíóúñÁÉÍÓÚÑ¿¡" }) return false
-        val ws = Regex("[\\p{L}']+").findAll(t.lowercase()).map { it.value }.toList()
-        val es = ws.count { it in ES_WORDS }; val en = ws.count { it in EN_WORDS }
-        return when { en > es -> true; es > en -> false; else -> null }
-    }
-
     /** Una nota lista para el borrador: en una línea, sin punto final y en segunda persona (en su propio idioma). */
     fun phrase(t: String, notesEn: Boolean): String {
         val x = t.replace('\n', ' ').trim().trimEnd('.')
-        return toYou(x, isEnglish(x) ?: notesEn)
+        return toYou(x, notesEn)
     }
 
     class Picks(val good: List<String>, val improve: List<String>, val goals: List<String>) {
@@ -149,9 +145,9 @@ object SummaryPrompt {
             distinct(s.goals.sortedByDescending { it.date }.map { it.goal }).take(3))
     }
 
-    /** Las notas que están en otro idioma que la respuesta (hay que traducirlas antes). */
+    /** Las notas que hay que traducir antes: todas, si el modelo trabaja en otro idioma que el de Punto. */
     fun foreign(s: Diary.Summary, en: Boolean, notesEn: Boolean): List<String> =
-        picks(s, notesEn).all.filter { (isEnglish(it) ?: notesEn) != en }
+        if (en == notesEn) emptyList() else picks(s, notesEn).all
 
     /** Quita saludos o apodos que a veces añade el modelo («¡Hola!», «Querido amigo,», «amigo mío»). */
     fun noGreeting(t: String): String {
@@ -196,7 +192,7 @@ object SummaryPrompt {
 
     /** El borrador ya masticado: frases cortas con lo que hay que decir, en orden. */
     fun draft(s: Diary.Summary, prev: Diary.Summary?, en: Boolean, notesEn: Boolean = en, tr: Map<String, String> = emptyMap()): String {
-        // las notas están en el idioma en que las escribiste; si no es el de la respuesta, llegan ya traducidas en [tr]
+        // las notas están en el idioma de Punto; si el modelo trabaja en el otro, llegan ya traducidas en [tr]
         // en medio de una frase, sin mayúscula inicial (salvo siglas o «I»)
         fun low(t: String) = if (t.length > 1 && t[1].isLowerCase() && !t.startsWith("I ") && !t.startsWith("I'")) t.replaceFirstChar { it.lowercase() } else t
         fun c(t: String, n: Int = 70) = low(tr[t] ?: t).let { if (it.length > n) it.take(n).trimEnd() + "…" else it }

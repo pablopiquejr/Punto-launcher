@@ -53,6 +53,17 @@ class LocalLiteRtSummaryGenerator(
         } catch (_: Exception) { phrases }
     }
 
+    /** Traduce el resumen ya escrito al idioma de Punto (si el modelo trabaja mejor en el otro). */
+    override suspend fun translateText(text: String, toEn: Boolean): String {
+        val model = store.readyModel() ?: return text
+        return try {
+            val t = withTimeout(TIMEOUT_MS) { ask(model.absolutePath, SummaryPrompt.translateText(toEn), text) }
+            SummaryPrompt.noGreeting(SummaryPrompt.clean(t)).ifBlank { text }
+        } catch (e: CancellationException) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) text else throw e
+        } catch (_: Exception) { text }
+    }
+
     /** Se conecta al servicio, le manda las notas y espera la respuesta; al acabar se desconecta (y el modelo se libera). */
     private suspend fun ask(modelPath: String, system: String, notes: String): String = suspendCancellableCoroutine { cont ->
         val main = Handler(Looper.getMainLooper())

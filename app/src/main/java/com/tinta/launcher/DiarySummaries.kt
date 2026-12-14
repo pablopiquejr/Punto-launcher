@@ -39,7 +39,7 @@ object DiarySummaries {
     const val EXTRA_SPAN = "span"
     const val EXTRA_DAY = "spanDay"
 
-    fun signature(ctx: Context, span: Diary.Span, day: LocalDate, en: Boolean = DiaryAi.answerEn(ctx)) =
+    fun signature(ctx: Context, span: Diary.Span, day: LocalDate, en: Boolean = I18n.en) =
         DiaryAi.signature(Diary.summary(ctx, span, day), en, DiaryAi.author(ctx))
 
     fun isRunning(sig: String) = sig in running
@@ -52,32 +52,41 @@ object DiarySummaries {
      */
     fun run(ctx: Context, span: Diary.Span, day: LocalDate, done: ((Boolean) -> Unit)? = null): Boolean {
         val app = ctx.applicationContext
-        val en = DiaryAi.answerEn(app)
+        val en = I18n.en // el resumen siempre sale en el idioma de Punto
+        val work = DiaryAi.workEn(app) // el idioma en que escribe mejor el modelo
         val s = Diary.summary(app, span, day)
         if (s.days == 0 || !DiaryAi.ready(app)) return false
-        val gen = DiaryAi.generator(app, en) ?: return false
+        val gen = DiaryAi.generator(app, work) ?: return false
         val sig = DiaryAi.signature(s, en, DiaryAi.author(app))
         if (!running.add(sig)) return false
         errors.remove(sig)
         val prev = Diary.summary(app, span, Diary.shift(span, s.from, -1))
         val local = DiaryAi.mode(app) == DiaryAi.Mode.LOCAL
-        val notesEn = I18n.en // tus notas suelen estar en el idioma de Punto (cada una se comprueba aparte)
         changed()
         scope.launch {
             // al modelo pequeño del móvil se le da todo masticado (solo tiene que redactarlo); a Gemini, las notas enteras.
-            // Si tus notas están en otro idioma que la respuesta, primero se traducen: así no le llega una mezcla.
+            // Si el modelo va mejor en el otro idioma: tus notas se traducen a ese idioma, escribe en él
+            // y luego el resumen se traduce al idioma de Punto (todo con el mismo modelo, en el móvil).
+            val other = local && work != en
             var translated = 0
             val notes = if (local) {
-                val foreign = SummaryPrompt.foreign(s, en, notesEn)
+                val foreign = SummaryPrompt.foreign(s, work, en)
                 translated = foreign.size
-                if (foreign.isNotEmpty()) { phase[sig] = if (en) "TRADUCIENDO TUS NOTAS AL INGLES…" else "TRADUCIENDO TUS NOTAS AL ESPAÑOL…"; changed() }
-                val tr = if (foreign.isEmpty()) emptyMap() else foreign.zip(gen.translate(foreign, en)).toMap()
-                SummaryPrompt.draft(s, prev, en, notesEn, tr)
+                if (foreign.isNotEmpty()) { phase[sig] = if (work) "TRADUCIENDO TUS NOTAS AL INGLES…" else "TRADUCIENDO TUS NOTAS AL ESPAÑOL…"; changed() }
+                val tr = if (foreign.isEmpty()) emptyMap() else foreign.zip(gen.translate(foreign, work)).toMap()
+                SummaryPrompt.draft(s, prev, work, en, tr)
             } else SummaryPrompt.notes(s, prev, en)
             phase[sig] = "ESCRIBIENDO EL RESUMEN…"; changed()
-            val r = gen.generateWeeklySummary(notes)
+            var original = ""
+            val r = gen.generateWeeklySummary(notes).map { text ->
+                if (!other) text else {
+                    original = text
+                    phase[sig] = if (en) "TRADUCIENDO EL RESUMEN AL INGLES…" else "TRADUCIENDO EL RESUMEN AL ESPAÑOL…"; changed()
+                    gen.translateText(text, en)
+                }
+            }
             running.remove(sig); phase.remove(sig)
-            r.onSuccess { DiaryAi.store(app, sig, it, notes, translated); notify(app, s, it) }
+            r.onSuccess { DiaryAi.store(app, sig, it, notes, translated, original); notify(app, s, it) }
             r.onFailure { errors[sig] = DiaryAi.errorText(it) }
             changed()
             done?.invoke(r.isSuccess)
@@ -138,7 +147,7 @@ object DiarySummaries {
         val js = app.getSystemService(JobScheduler::class.java) ?: return
         for (span in closed(lastDay)) {
             val s = Diary.summary(app, span, lastDay)
-            if (s.days == 0 || DiaryAi.cached(app, DiaryAi.signature(s, DiaryAi.answerEn(app), DiaryAi.author(app))) != null) continue
+            if (s.days == 0 || DiaryAi.cached(app, DiaryAi.signature(s, I18n.en, DiaryAi.author(app))) != null) continue
             val extras = PersistableBundle().apply { putString(EXTRA_SPAN, span.name); putString(EXTRA_DAY, lastDay.toString()) }
             val job = JobInfo.Builder(JOB + span.ordinal, ComponentName(app, DiarySummaryJob::class.java))
                 .setExtras(extras).setOverrideDeadline(15 * 60 * 1000L)

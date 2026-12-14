@@ -30,11 +30,14 @@ object DiaryAi {
     fun setMode(ctx: Context, m: Mode) { prefs(ctx).edit().putString("aiMode", m.id).apply() }
 
     /** Idioma en que escribe la IA: el de Punto, o siempre español o siempre inglés (algunos modelos pequeños van mejor en inglés). */
-    enum class Lang(val id: String) { APP("app"), ES("es"), EN("en") }
-    fun lang(ctx: Context): Lang = Lang.entries.firstOrNull { it.id == prefs(ctx).getString("aiLang", null) } ?: Lang.APP
-    fun setLang(ctx: Context, l: Lang) { prefs(ctx).edit().putString("aiLang", l.id).apply() }
+    /** En qué idioma escribe mejor el modelo del móvil. El resumen siempre sale en el idioma de Punto. */
+    enum class Lang(val id: String) { ES("es"), EN("en") }
+    fun lang(ctx: Context): Lang = Lang.entries.firstOrNull { it.id == prefs(ctx).getString("modelLang", null) } ?: Lang.ES
+    fun setLang(ctx: Context, l: Lang) { prefs(ctx).edit().putString("modelLang", l.id).apply() }
+    /** El modelo trabaja en inglés (solo el del móvil; Gemini escribe directamente en el idioma de Punto). */
+    fun workEn(ctx: Context): Boolean = if (mode(ctx) == Mode.LOCAL) lang(ctx) == Lang.EN else I18n.en
     /** La IA responde en inglés. */
-    fun answerEn(ctx: Context): Boolean = when (lang(ctx)) { Lang.APP -> I18n.en; Lang.ES -> false; Lang.EN -> true }
+    fun answerEn(@Suppress("UNUSED_PARAMETER") ctx: Context): Boolean = I18n.en
 
     fun geminiKey(ctx: Context): String = prefs(ctx).getString("aiKey_gemini", "") ?: ""
     fun geminiModel(ctx: Context): String = prefs(ctx).getString("aiModelUser_gemini", "") ?: ""
@@ -66,7 +69,7 @@ object DiaryAi {
 
     /** Quién firma el resumen (cambia la huella: otro modo u otro modelo, otro resumen). */
     fun author(ctx: Context): String = when (mode(ctx)) {
-        Mode.LOCAL -> "local:" + store(ctx).name() + ":" + store(ctx).size()
+        Mode.LOCAL -> "local:" + store(ctx).name() + ":" + store(ctx).size() + ":" + lang(ctx).id
         Mode.CLOUD -> "gemini:" + geminiModel(ctx)
         Mode.OFF -> ""
     }
@@ -84,18 +87,20 @@ object DiaryAi {
     } catch (_: Exception) { null }
 
     /** Lo que se le envió a la IA para escribir ese resumen (para poder verlo) y cuántas notas se tradujeron antes. */
-    fun sent(ctx: Context, sig: String): Pair<String, Int>? = try {
+    class Sent(val draft: String, val translated: Boolean, val original: String)
+    fun sent(ctx: Context, sig: String): Sent? = try {
         val f = cacheFile(ctx)
         if (!f.exists()) null else JSONObject(f.readText()).optJSONObject(sig)?.let { o ->
-            o.optString("d").takeIf { it.isNotBlank() }?.let { it to o.optInt("tr", 0) } }
+            o.optString("d").takeIf { it.isNotBlank() }?.let { Sent(it, o.optInt("tr", 0) > 0, o.optString("o")) } }
     } catch (_: Exception) { null }
 
-    fun store(ctx: Context, sig: String, text: String, sent: String? = null, translated: Int = 0) {
+    /** [sent]: lo que se le envió; [original]: lo que escribió el modelo antes de traducirlo al idioma de Punto. */
+    fun store(ctx: Context, sig: String, text: String, sent: String? = null, translated: Int = 0, original: String = "") {
         try {
             val f = cacheFile(ctx)
             val o = if (f.exists()) try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject() } else JSONObject()
             o.put(sig, JSONObject().put("t", text).put("at", System.currentTimeMillis())
-                .apply { if (sent != null) put("d", sent).put("tr", translated) })
+                .apply { if (sent != null) put("d", sent).put("tr", translated).put("o", original) })
             // como mucho 60 resúmenes guardados: se quitan los más viejos
             if (o.length() > 60) {
                 val keys = o.keys().asSequence().toList().sortedBy { o.optJSONObject(it)?.optLong("at") ?: 0L }

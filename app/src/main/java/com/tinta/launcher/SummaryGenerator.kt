@@ -10,6 +10,9 @@ interface SummaryGenerator {
 
     /** Traduce frases cortas al inglés ([toEn]) o al español. Si no sabe o falla, las devuelve tal cual. */
     suspend fun translate(phrases: List<String>, toEn: Boolean): List<String> = phrases
+
+    /** Traduce un texto entero (el resumen ya escrito). Si no sabe o falla, lo devuelve tal cual. */
+    suspend fun translateText(text: String, toEn: Boolean): String = text
 }
 
 /** Errores del resumen con IA, con un código para elegir el mensaje que se muestra. */
