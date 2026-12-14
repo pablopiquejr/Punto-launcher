@@ -4,4 +4,5 @@
     <string name="ime_subtype">Español (puntos)</string>
     <string name="wall_name">Punto · fondo animado</string>
     <string name="wall_desc">El fondo de puntos que elijas en Punto, moviéndose también en el bloqueo y detrás de las apps.</string>
+    <string name="diary_name">Diario</string>
 </resources>

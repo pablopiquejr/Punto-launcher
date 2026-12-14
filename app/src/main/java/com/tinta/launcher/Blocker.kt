@@ -443,5 +443,6 @@ class BootReceiver : BroadcastReceiver() {
         // tras reiniciar, el bloqueo del móvil vuelve a pedir problemas
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) Blocker(ctx).needPhone = true
         Blocker.sync(ctx)
+        Diary.schedule(ctx) // el aviso del diario se pierde al reiniciar
     }
 }

@@ -98,6 +98,11 @@ class SettingsActivity : Activity() {
             @Suppress("DEPRECATION")
             try { startActivityForResult(HomeRole.requestIntent(this), 1) } catch (_: Exception) { start(HomeRole.settingsIntent()) }
         }
+        if (page == null) row("DIARIO DE BIENESTAR", "ESCRIBIR HOY >",
+            info = "Cada día: cómo te has sentido, algo por lo que estar agradecido, algo a mejorar y algo que quieres conseguir. " +
+                "Con resumen de la semana, el mes y el año. También lo encuentras al buscar «diario» y puedes fijarlo en inicio.") {
+            startActivity(Intent(this, DiaryActivity::class.java))
+        }
         section("PANTALLA", "FONDO, LETRA, MASCOTA, TIEMPO Y APPS EN INICIO") {
             val wall = Wallpapers.byId(cfg.wallpaper)
             row("FONDO", "${wall.palette.name} · ${wall.pattern.name}", info = "Colores y dibujo de puntos del fondo.") {

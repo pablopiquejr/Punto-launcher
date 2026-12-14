@@ -22,6 +22,7 @@ class PuntoApp : Application() {
         super.onCreate()
         Generator.dir = filesDir
         I18n.init(this)
+        try { Diary.schedule(this) } catch (_: Exception) { }
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try { CrashLog.save(this, e) } catch (_: Throwable) { }

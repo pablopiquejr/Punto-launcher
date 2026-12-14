@@ -75,6 +75,17 @@
         <activity android:name=".VoicePermissionActivity" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="com.tinta.launcher.voz" />
+        <!-- Diario de bienestar: tiene su propio icono para buscarlo, fijarlo en inicio o abrirlo desde otro launcher -->
+        <activity android:name=".DiaryActivity" android:exported="true"
+            android:label="@string/diary_name" android:icon="@mipmap/ic_launcher"
+            android:screenOrientation="portrait" android:taskAffinity="com.tinta.launcher.diario"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".DiaryReceiver" android:exported="false" />
         <activity android:name=".CrashActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".SettingsActivity" android:exported="false"
             android:screenOrientation="portrait" android:excludeFromRecents="true" />

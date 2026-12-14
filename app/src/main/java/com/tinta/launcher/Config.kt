@@ -103,6 +103,14 @@ class Config(ctx: Context) {
         get() = p.getBoolean("kbSuggest", true)
         set(v) = edit { putBoolean("kbSuggest", v) }
     /** Teclado de puntos: corregir la palabra al pulsar espacio (y poner tildes que faltan). */
+    /** Hora del aviso del diario (minutos desde las 00:00; -1 = sin aviso). */
+    var diaryTime: Int
+        get() = p.getInt("diaryTime", 21 * 60 + 30)
+        set(v) = edit { putInt("diaryTime", v) }
+    /** Ya se pidió el permiso de notificaciones para el diario. */
+    var diaryAsked: Boolean
+        get() = p.getBoolean("diaryAsked", false)
+        set(v) = edit { putBoolean("diaryAsked", v) }
     /** Botón de micrófono para dictar en el teclado de puntos. */
     var kbVoice: Boolean
         get() = p.getBoolean("kbVoice", true)
@@ -164,11 +172,15 @@ object Apps {
     /** Solo para pruebas: sustituye la lista de apps instaladas. */
     @JvmStatic var sourceForTests: (() -> List<App>)? = null
 
+    /** De Punto solo sale el diario (el launcher en sí no). */
+    fun shown(ctx: Context, cn: ComponentName) = cn.packageName != ctx.packageName || cn.className == DiaryActivity::class.java.name
+
     fun load(ctx: Context): List<App> {
         val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.PRIMARY }
         val src = sourceForTests?.invoke() ?: ctx.getSystemService(LauncherApps::class.java)
             .getActivityList(null, Process.myUserHandle())
-            .filter { it.componentName.packageName != ctx.packageName }
+            // de Punto solo sale el diario (el launcher en sí no)
+            .filter { shown(ctx, it.componentName) }
             .map { App(it.label.toString(), it.componentName) }
         val cfg = Config(ctx)
         val names = cfg.names; val tags = cfg.tags

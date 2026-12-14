@@ -1,7 +1,14 @@
-71
-7.66
+72
+7.67
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.67
+- Nuevo: Diario de bienestar. Cada día apuntas cómo te has sentido (5 caritas), algo por lo que estar agradecido, algo que podrías haber mejorado y algo que quieres conseguir.
+- Resumen de la semana, el mes y el año: gráfico de ánimo, media, días buenos, tu mejor día y la lista de cosas buenas que pasaron, lo que querías conseguir y lo que querías mejorar.
+- Aviso al final del día (21:30 por defecto, se cambia o se quita dentro del diario). Los domingos, a final de mes y de año te avisa de que ya tienes el resumen.
+- Ábrelo desde Ajustes > DIARIO DE BIENESTAR, buscando «diario» o fíjalo en inicio o en un gesto como cualquier app.
+- Puedes tocar un día anterior para editarlo. Todo se guarda solo en el móvil.
 
 7.66
 - Teclado: dictado por voz. Microfono a la derecha de la barra de sugerencias: tocalo y habla, el texto va saliendo mientras hablas
