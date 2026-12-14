@@ -138,8 +138,8 @@ object DotFont {
         'n' to "..........#.##.##..##...##...##...#",
         'ñ' to ".###......#.##.##..##...##...##...#",
         'o' to "...........###.#...##...##...#.###.",
-        'p' to ".....####.#...##...#####.#....#....",
-        'q' to "......#####...##...#.####....#....#",
+        'p' to "..........####.#...#####.#....#....",
+        'q' to "...........#####...#.####....#....#",
         'r' to "..........#.##.##..##....#....#....",
         's' to "...........###.#.....###.....#####.",
         't' to ".#....#...###...#....#....#..#..##.",
@@ -195,6 +195,14 @@ object DotFont {
 
     /** ¿Se puede dibujar entero con la matriz? (si no, p. ej. nombres en otros alfabetos, se usa texto normal) */
     fun canRender(s: String) = normalize(s).let { n -> n.isNotEmpty() && n.all { glyphs.containsKey(it) || it == '\n' } } || s.isEmpty()
+
+    /** La letra tal cual se dibuja al escribir: respeta minúsculas (sin tildes) y, si no, la de siempre. */
+    fun shown(c: Char): Char {
+        if (glyphs.containsKey(c)) return c
+        val base = Normalizer.normalize(c.toString(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        if (base.length == 1 && base[0].isLowerCase() && glyphs.containsKey(base[0])) return base[0]
+        return normalize(c.toString()).firstOrNull() ?: ' '
+    }
 
     /** ¿Se puede dibujar tal cual, respetando minúsculas? */
     fun canRenderExact(s: String) = s.all { glyphs.containsKey(it) }

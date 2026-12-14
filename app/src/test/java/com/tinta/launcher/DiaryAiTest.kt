@@ -219,10 +219,19 @@ class DiaryAiTest {
         val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
         val t = texts(act.window.decorView)
         assertTrue(t.toString(), t.any { it.contains("ESCRITO EN INGLES Y TRADUCIDO") })
-        assertTrue(t.toString(), t.contains("VER LO QUE SE LE ENVIO >") && t.contains("ESTE MODELO VA MEJOR EN") && t.contains("INGLES"))
+        assertTrue(t.toString(), t.contains("VER LO QUE SE LE ENVIO >") && t.count { it == "ESTE MODELO FUNCIONA MEJOR EN" } == 1 && t.contains("INGLES"))
         assertTrue(t.any { it.startsWith("La IA escribe en inglés") })
         assertFalse(t.contains("IDIOMA DEL RESUMEN"))
         shot(act, "65_diario_ia_idioma.png")
+    }
+
+    @Test fun arreglaLasMayusculasRaras() {
+        assertEquals("Comida con mis padres", SummaryPrompt.tidyCase("COMIDA CON MIS PADRES"))
+        assertEquals("Comida con mis padres", SummaryPrompt.tidyCase("cOMIDA CON MIS PADRES"))
+        assertEquals("Comida con mis padres", SummaryPrompt.tidyCase("comida con mIS padres"))
+        assertEquals("Fui al cine con Ana y vimos una peli de la NASA", SummaryPrompt.tidyCase("fui al cine con Ana y vimos una peli de la NASA"))
+        assertEquals("Leer 20 páginas", SummaryPrompt.tidyCase("Leer 20 páginas"))
+        assertEquals('a', DotFont.shown('á')); assertEquals('A', DotFont.shown('Á')); assertEquals('ñ', DotFont.shown('ñ'))
     }
 
     @Test fun mismoIdiomaNoTraduce() {

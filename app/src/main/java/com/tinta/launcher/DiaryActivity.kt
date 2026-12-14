@@ -484,7 +484,7 @@ class DiaryActivity : Activity() {
 
     /** En qué idioma escribe mejor el modelo del móvil (el resumen sale siempre en el idioma de Punto). */
     private fun langChips(into: LinearLayout, top: Float) {
-        into.addView(para("ESTE MODELO VA MEJOR EN", 1.6f, pal.dim, top), LinearLayout.LayoutParams(-1, -2))
+        into.addView(para("ESTE MODELO FUNCIONA MEJOR EN", 1.6f, pal.dim, top), LinearLayout.LayoutParams(-1, -2))
         val lang = DiaryAi.lang(this)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((l, n) in listOf(DiaryAi.Lang.ES to "ESPAÑOL", DiaryAi.Lang.EN to "INGLES")) {
@@ -562,7 +562,6 @@ class DiaryActivity : Activity() {
                     else "Te llega una notificación con el resumen.", 1.5f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
             }
             else -> {
-                if (local) langChips(box, 14f)
                 addBig(bigButton(if (done != null) "REGENERAR RESUMEN CON IA" else "GENERAR RESUMEN CON IA", true) {
                 DiarySummaries.run(this, span, spanDay)
             }) }
@@ -817,8 +816,7 @@ class DotEditView(ctx: Context) : View(ctx) {
         for ((k, l) in lines.withIndex()) {
             val top = paddingTop + k * lineH
             for (i in l[0] until l[1]) {
-                val ch = DotFont.normalize(t[i].toString()).firstOrNull() ?: ' '
-                val g = DotFont.glyph(ch)
+                val g = DotFont.glyph(DotFont.shown(t[i])) // con mayúsculas y minúsculas, para ver lo que escribes
                 val x = paddingLeft + (i - l[0]) * charW
                 for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) if (g[row * DotFont.W + col])
                     c.drawCircle(x + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)

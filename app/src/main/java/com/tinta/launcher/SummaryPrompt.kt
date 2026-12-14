@@ -51,7 +51,7 @@ object SummaryPrompt {
         head.append(if (en) "\nNotes:\n" else "\nNotas:\n")
 
         fun line(e: DiaryEntry, cut: Int): String {
-            fun c(t: String) = t.replace('\n', ' ').trim().let { if (it.length > cut) it.take(cut) + "…" else it }
+            fun c(t: String) = tidyCase(t.replace('\n', ' ').trim()).let { if (it.length > cut) it.take(cut) + "…" else it }
             val sb = StringBuilder("${e.date} · ${if (en) "mood" else "ánimo"} ${e.mood}")
             if (e.grateful.isNotBlank()) sb.append(if (en) " · good: " else " · lo bueno: ").append(c(e.grateful))
             if (e.improve.isNotBlank()) sb.append(if (en) " · to improve: " else " · a mejorar: ").append(c(e.improve))
@@ -127,8 +127,26 @@ object SummaryPrompt {
 
     /** Una nota lista para el borrador: en una línea, sin punto final y en segunda persona (en su propio idioma). */
     fun phrase(t: String, notesEn: Boolean): String {
-        val x = t.replace('\n', ' ').trim().trimEnd('.')
+        val x = tidyCase(t.replace('\n', ' ').trim().trimEnd('.'))
         return toYou(x, notesEn)
+    }
+
+    /**
+     * Arregla las mayúsculas raras de lo que escribes (con letra de puntos no siempre se nota):
+     * todo en mayúsculas («COMIDA CON MIS PADRES») o al revés por el bloqueo de mayúsculas («cOMIDA»)
+     * pasa a minúsculas con la primera en mayúscula. Las siglas sueltas en un texto normal se respetan.
+     */
+    fun tidyCase(t: String): String {
+        val letters = t.filter { it.isLetter() }
+        if (letters.isEmpty()) return t
+        val upper = letters.count { it.isUpperCase() }
+        val x = if (letters.length >= 4 && upper * 10 >= letters.length * 7) t.lowercase()
+            else Regex("\\p{L}+").replace(t) { m ->
+                val w = m.value
+                // «cOMIDA», «HOla», «coMIDA»: una mayúscula detrás de una minúscula
+                if (w.length > 1 && w.drop(1).any { it.isUpperCase() } && w.any { it.isLowerCase() }) w.lowercase() else w
+            }
+        return x.replaceFirstChar { it.uppercase() }
     }
 
     class Picks(val good: List<String>, val improve: List<String>, val goals: List<String>) {

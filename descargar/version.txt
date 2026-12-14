@@ -1,7 +1,12 @@
-83
-7.78
+84
+7.79
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.79
+- Al escribir en el diario se ven las mayúsculas y las minúsculas.
+- Antes de enviar tus notas a la IA se arreglan las mayúsculas raras (todo en mayúsculas, bloqueo de mayúsculas).
+- «Este modelo funciona mejor en» aparece una sola vez, en los ajustes de la IA.
 
 7.78
 - IA del móvil: una sola opción, «Este modelo va mejor en: español / inglés».
