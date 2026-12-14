@@ -280,18 +280,7 @@ class DiaryActivity : Activity() {
             })
         }
         aiAdd(chips)
-        if (mode != DiaryAi.Mode.OFF) {
-            aiAdd(para("IDIOMA DEL RESUMEN", 1.6f, pal.dim, 10f))
-            val lang = DiaryAi.lang(this)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((l, n) in listOf(DiaryAi.Lang.APP to "COMO PUNTO", DiaryAi.Lang.ES to "ESPAÑOL", DiaryAi.Lang.EN to "INGLES")) {
-                row.addView(dots(2f, if (l == lang) pal.accent else pal.dim).apply {
-                    text = n; setPadding(0, px(6f), px(20f), px(6f))
-                    setOnClickListener { DiaryAi.setLang(this@DiaryActivity, l); DiarySummaries.errors.clear(); build() }
-                })
-            }
-            aiAdd(row)
-        }
+        if (mode != DiaryAi.Mode.OFF) aiBox?.let { langChips(it, 10f) }
         when (mode) {
             DiaryAi.Mode.LOCAL -> localModel()
             DiaryAi.Mode.CLOUD -> {
@@ -464,6 +453,23 @@ class DiaryActivity : Activity() {
             .setNegativeButton("Cancelar", null).show()
     }
 
+    /** Idioma en que escribe la IA (como Punto, español o inglés), con un aviso si traducirá tus notas. */
+    private fun langChips(into: LinearLayout, top: Float) {
+        into.addView(para("IDIOMA DEL RESUMEN", 1.6f, pal.dim, top), LinearLayout.LayoutParams(-1, -2))
+        val lang = DiaryAi.lang(this)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((l, n) in listOf(DiaryAi.Lang.APP to "COMO PUNTO", DiaryAi.Lang.ES to "ESPAÑOL", DiaryAi.Lang.EN to "INGLES")) {
+            row.addView(dots(1.8f, if (l == lang) pal.accent else pal.dim).apply {
+                text = n; setPadding(0, px(10f), px(16f), px(10f))
+                setOnClickListener { DiaryAi.setLang(this@DiaryActivity, l); DiarySummaries.errors.clear(); build() }
+            })
+        }
+        into.addView(row, LinearLayout.LayoutParams(-1, -2))
+        if (DiaryAi.answerEn(this) != I18n.en) into.addView(para(if (DiaryAi.answerEn(this))
+            "Tus notas se traducen primero al inglés y luego la IA escribe el resumen en inglés."
+            else "Tus notas se traducen primero al español y luego la IA escribe el resumen en español.", 1.5f, pal.dim, 4f), LinearLayout.LayoutParams(-1, -2))
+    }
+
     /** Botón grande y enmarcado, para que no haya duda de dónde se pide el resumen. */
     private fun bigButton(t: String, enabled: Boolean, onClick: () -> Unit): View {
         val c = if (enabled) pal.accent else pal.dim
@@ -503,21 +509,34 @@ class DiaryActivity : Activity() {
         val done = DiaryAi.cached(this, sig)
         val busy = DiarySummaries.isRunning(sig)
         if (done != null) {
-            box.addView(para(if (local) "ESCRITO POR LA IA DEL MOVIL" else "ESCRITO POR GEMINI", 1.5f, pal.dim, 16f), LinearLayout.LayoutParams(-1, -2))
+            val sent = DiaryAi.sent(this, sig)
+            val en = DiaryAi.answerEn(this)
+            val who = I18n.tr(if (local) "ESCRITO POR LA IA DEL MOVIL" else "ESCRITO POR GEMINI") + " · " + I18n.tr(if (en) "EN INGLES" else "EN ESPAÑOL") +
+                (if ((sent?.second ?: 0) > 0) " · " + I18n.tr(if (en) "TUS NOTAS SE TRADUJERON AL INGLES" else "TUS NOTAS SE TRADUJERON AL ESPAÑOL") else "")
+            box.addView(para(who, 1.5f, pal.dim, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
             box.addView(para(done, 2f, pal.fg, 8f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            if (sent != null) box.addView(dots(1.8f, pal.dim).apply {
+                text = "VER LO QUE SE LE ENVIO >"; setPadding(0, px(10f), 0, px(2f))
+                setOnClickListener {
+                    Dialogs.builder(this@DiaryActivity, pal.isLight).setTitle("Lo que se le envió a la IA")
+                        .setMessage(sent.first).setPositiveButton("OK", null).show()
+                }
+            })
         } else {
             box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
             DiarySummaries.errors[sig]?.let { box.addView(para(it, 1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2)) }
         }
         when {
             busy -> {
-                addBig(bigButton("ESCRIBIENDO EL RESUMEN…", false) {})
+                addBig(bigButton(DiarySummaries.phase[sig] ?: "ESCRIBIENDO EL RESUMEN…", false) {})
                 box.addView(para(if (local) "Puede tardar un minuto. Puedes salir: te llega una notificación con el resumen."
                     else "Te llega una notificación con el resumen.", 1.5f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
             }
-            else -> addBig(bigButton(if (done != null) "REGENERAR RESUMEN CON IA" else "GENERAR RESUMEN CON IA", true) {
+            else -> {
+                langChips(box, 14f)
+                addBig(bigButton(if (done != null) "REGENERAR RESUMEN CON IA" else "GENERAR RESUMEN CON IA", true) {
                 DiarySummaries.run(this, span, spanDay)
-            })
+            }) }
         }
     }
 

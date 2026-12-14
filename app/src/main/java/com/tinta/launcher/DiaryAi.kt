@@ -83,11 +83,19 @@ object DiaryAi {
         if (!f.exists()) null else JSONObject(f.readText()).optJSONObject(sig)?.optString("t")?.takeIf { it.isNotBlank() }
     } catch (_: Exception) { null }
 
-    fun store(ctx: Context, sig: String, text: String) {
+    /** Lo que se le envió a la IA para escribir ese resumen (para poder verlo) y cuántas notas se tradujeron antes. */
+    fun sent(ctx: Context, sig: String): Pair<String, Int>? = try {
+        val f = cacheFile(ctx)
+        if (!f.exists()) null else JSONObject(f.readText()).optJSONObject(sig)?.let { o ->
+            o.optString("d").takeIf { it.isNotBlank() }?.let { it to o.optInt("tr", 0) } }
+    } catch (_: Exception) { null }
+
+    fun store(ctx: Context, sig: String, text: String, sent: String? = null, translated: Int = 0) {
         try {
             val f = cacheFile(ctx)
             val o = if (f.exists()) try { JSONObject(f.readText()) } catch (_: Exception) { JSONObject() } else JSONObject()
-            o.put(sig, JSONObject().put("t", text).put("at", System.currentTimeMillis()))
+            o.put(sig, JSONObject().put("t", text).put("at", System.currentTimeMillis())
+                .apply { if (sent != null) put("d", sent).put("tr", translated) })
             // como mucho 60 resúmenes guardados: se quitan los más viejos
             if (o.length() > 60) {
                 val keys = o.keys().asSequence().toList().sortedBy { o.optJSONObject(it)?.optLong("at") ?: 0L }

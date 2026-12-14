@@ -43,6 +43,8 @@ object DiarySummaries {
         DiaryAi.signature(Diary.summary(ctx, span, day), en, DiaryAi.author(ctx))
 
     fun isRunning(sig: String) = sig in running
+    /** Qué está haciendo ahora con ese resumen (para enseñarlo en el botón). */
+    val phase = HashMap<String, String>()
 
     /**
      * Escribe el resumen del periodo de [span] que contiene [day]. Devuelve false si no se puede
@@ -64,14 +66,18 @@ object DiarySummaries {
         scope.launch {
             // al modelo pequeño del móvil se le da todo masticado (solo tiene que redactarlo); a Gemini, las notas enteras.
             // Si tus notas están en otro idioma que la respuesta, primero se traducen: así no le llega una mezcla.
+            var translated = 0
             val notes = if (local) {
                 val foreign = SummaryPrompt.foreign(s, en, notesEn)
+                translated = foreign.size
+                if (foreign.isNotEmpty()) { phase[sig] = if (en) "TRADUCIENDO TUS NOTAS AL INGLES…" else "TRADUCIENDO TUS NOTAS AL ESPAÑOL…"; changed() }
                 val tr = if (foreign.isEmpty()) emptyMap() else foreign.zip(gen.translate(foreign, en)).toMap()
                 SummaryPrompt.draft(s, prev, en, notesEn, tr)
             } else SummaryPrompt.notes(s, prev, en)
+            phase[sig] = "ESCRIBIENDO EL RESUMEN…"; changed()
             val r = gen.generateWeeklySummary(notes)
-            running.remove(sig)
-            r.onSuccess { DiaryAi.store(app, sig, it); notify(app, s, it) }
+            running.remove(sig); phase.remove(sig)
+            r.onSuccess { DiaryAi.store(app, sig, it, notes, translated); notify(app, s, it) }
             r.onFailure { errors[sig] = DiaryAi.errorText(it) }
             changed()
             done?.invoke(r.isSuccess)

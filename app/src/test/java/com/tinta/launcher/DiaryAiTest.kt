@@ -221,8 +221,19 @@ class DiaryAiTest {
         assertTrue(draft, draft.contains("Good things that happened: EN(Comida con tus padres).") && draft.contains("EN(Leer 20 páginas)"))
         assertFalse(draft, draft.contains("Good things that happened: Comida"))
         // y sin el saludo que se inventó
-        assertEquals("This week has been very good for you.", DiaryAi.cached(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, today)))
+        val sig = DiarySummaries.signature(ctx, Diary.Span.WEEK, today)
+        assertEquals("This week has been very good for you.", DiaryAi.cached(ctx, sig))
+        // se guarda lo que se le envió y que se tradujeron 3 notas (para verlo en la pantalla)
+        assertEquals(draft to 3, DiaryAi.sent(ctx, sig))
         service.onDestroy()
+        // la pantalla lo cuenta: idioma, traducción y el botón para ver lo enviado
+        LocalLlmService.runnerForTests = null
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.any { it.contains("EN INGLES") && it.contains("TUS NOTAS SE TRADUJERON AL INGLES") })
+        assertTrue(t.toString(), t.contains("VER LO QUE SE LE ENVIO >") && t.contains("IDIOMA DEL RESUMEN") && t.contains("INGLES"))
+        assertTrue(t.any { it.startsWith("Tus notas se traducen primero al inglés") })
+        shot(act, "65_diario_ia_idioma.png")
     }
 
     @Test fun mismoIdiomaNoTraduce() {
@@ -434,7 +445,7 @@ class DiaryAiTest {
         assertTrue(click(act.window.decorView, "GENERAR RESUMEN CON IA"))
         shadowOf(Looper.getMainLooper()).idle()
         t = texts(act.window.decorView)
-        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL") && t.contains("REGENERAR RESUMEN CON IA"))
+        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.any { it.startsWith("ESCRITO POR LA IA DEL MOVIL · EN ESPAÑOL") } && t.contains("REGENERAR RESUMEN CON IA"))
         assertTrue(t.any { it.startsWith("Esta semana has sabido") })
         assertTrue(asked.single().contains("paseo con amigos", ignoreCase = true))
         // y llega la notificación con el resumen entero

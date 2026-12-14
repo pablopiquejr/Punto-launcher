@@ -1,7 +1,12 @@
-80
-7.75
+81
+7.76
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.76
+- Resumen con IA: la opción de idioma (COMO PUNTO, ESPAÑOL, INGLÉS) está ahora justo encima del botón GENERAR RESUMEN CON IA, y avisa si tus notas se van a traducir.
+- Mientras trabaja se ve el paso: TRADUCIENDO TUS NOTAS AL INGLÉS… y luego ESCRIBIENDO EL RESUMEN…
+- Encima del resumen pone en qué idioma está y si se tradujeron tus notas. Con VER LO QUE SE LE ENVIÓ ves el texto exacto que recibió la IA.
 
 7.75
 - Resumen con IA: eliges el idioma del resumen aparte del de Punto (COMO PUNTO, ESPAÑOL o INGLÉS). Útil con modelos pequeños que escriben mejor en inglés.
