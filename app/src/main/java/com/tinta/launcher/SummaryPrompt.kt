@@ -8,7 +8,8 @@ package com.tinta.launcher
 object SummaryPrompt {
 
     fun system(en: Boolean): String = if (en) """
-        You help someone look back on a period of their wellbeing diary. Reply in English, speaking to them as "you".
+        You help someone look back on a period of their wellbeing diary. Reply in English, in the second person, speaking to them as "you".
+        Their notes are written in the first person ("my parents"): when you mention them, switch to "you" ("your parents").
         Write a short summary (120 to 200 words) in exactly these four numbered parts:
         1. The good: specific good things that happened and why they matter.
         2. What to improve: kind and practical, without judging.
@@ -17,7 +18,8 @@ object SummaryPrompt {
         Use only what is in the notes; do not invent anything. No emojis, no markdown, no medical advice.
         Mood scale: 1 bad, 2 so-so, 3 okay, 4 good, 5 great.
     """.trimIndent() else """
-        Ayudas a alguien a repasar un periodo de su diario de bienestar. Responde en español de España, hablándole de tú.
+        Ayudas a alguien a repasar un periodo de su diario de bienestar. Responde en español de España, en segunda persona, hablándole de tú (nunca de usted).
+        Sus notas están escritas en primera persona («mis padres»): al contarlas, pásalas a tú («tus padres»).
         Escribe un resumen breve (120 a 200 palabras) con exactamente estas cuatro partes numeradas:
         1. Lo bueno: cosas buenas concretas que pasaron y por qué importan.
         2. Qué mejorar: con amabilidad y de forma práctica, sin juzgar.
@@ -76,18 +78,47 @@ object SummaryPrompt {
 
     /** Instrucciones para el modelo pequeño: reescribir el borrador, sin añadir nada. */
     fun rewrite(en: Boolean): String = if (en) """
-        Rewrite the notes below as one short, warm message to a friend, speaking to them as "you".
-        One paragraph, 4 to 6 sentences, in English. Keep the same order.
+        Rewrite the notes below as one short, warm message to a friend.
+        Write in English, in the second person, speaking to them as "you". Never talk about yourself.
+        One paragraph, 4 to 6 sentences. Keep the same order.
         Use only what the notes say. Do not add anything. No lists, no emojis, no titles.
     """.trimIndent() else """
-        Reescribe las notas de abajo como un mensaje corto y cariñoso para un amigo, hablándole de tú.
-        Un solo párrafo, de 4 a 6 frases, en español. Mantén el mismo orden.
+        Reescribe las notas de abajo como un mensaje corto y cariñoso para un amigo.
+        Escribe en español de España y en segunda persona, hablándole de tú (tú, tu, te, contigo). Nunca uses usted ni hables de ti.
+        Un solo párrafo, de 4 a 6 frases. Mantén el mismo orden.
         Usa solo lo que dicen las notas. No añadas nada. Sin listas, sin emojis, sin títulos.
     """.trimIndent()
 
+    private val ES_YOU = mapOf("mi" to "tu", "mis" to "tus", "me" to "te", "conmigo" to "contigo", "yo" to "tú",
+        "mío" to "tuyo", "mía" to "tuya", "míos" to "tuyos", "mías" to "tuyas")
+    private val EN_YOU = mapOf("i" to "you", "my" to "your", "me" to "you", "mine" to "yours", "myself" to "yourself",
+        "i'm" to "you're", "i've" to "you've", "i'll" to "you'll", "i'd" to "you'd", "am" to "are")
+
+    /**
+     * Pasa una nota de primera a segunda persona en lo fácil (mis padres → tus padres, my mum → your mum),
+     * para que el modelo pequeño no tenga que pensarlo. Los verbos los ajusta él.
+     */
+    fun toYou(t: String, en: Boolean): String {
+        val map = if (en) EN_YOU else ES_YOU
+        return Regex("[\\p{L}']+").replace(t) { m ->
+            val w = m.value
+            val r = map[w.lowercase()] ?: return@replace w
+            // «am» solo cambia detrás de «I» (ya cambiado a «you»)
+            if (en && w.lowercase() == "am" && !t.substring(0, m.range.first).trimEnd().lowercase().endsWith("i")) return@replace w
+            // «I» siempre va en mayúscula en inglés: «you» solo la lleva al empezar una frase
+            val start = t.substring(0, m.range.first).trimEnd().let { it.isEmpty() || it.last() in ".!?…" }
+            when {
+                en && w.lowercase().let { it == "i" || it.startsWith("i'") } -> if (start) r.replaceFirstChar { it.uppercase() } else r
+                w.length > 1 && w.all { !it.isLetter() || it.isUpperCase() } -> r.uppercase()
+                w[0].isUpperCase() -> r.replaceFirstChar { it.uppercase() }
+                else -> r
+            }
+        }
+    }
+
     /** El borrador ya masticado: frases cortas con lo que hay que decir, en orden. */
     fun draft(s: Diary.Summary, prev: Diary.Summary?, en: Boolean): String {
-        fun c(t: String, n: Int = 70) = t.replace('\n', ' ').trim().trimEnd('.').let { if (it.length > n) it.take(n).trimEnd() + "…" else it }
+        fun c(t: String, n: Int = 70) = toYou(t.replace('\n', ' ').trim().trimEnd('.'), en).let { if (it.length > n) it.take(n).trimEnd() + "…" else it }
         fun join(xs: List<String>) = when (xs.size) {
             0 -> ""; 1 -> xs[0]
             else -> xs.dropLast(1).joinToString(", ") + (if (en) " and " else " y ") + xs.last()

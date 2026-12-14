@@ -1,7 +1,11 @@
-78
-7.73
+79
+7.74
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.74
+- Resumen con IA: siempre te habla de tú (segunda persona), en español de España si Punto está en español y en inglés si está en inglés.
+- Tus notas se pasan a segunda persona antes de dárselas a la IA («mis padres» pasa a «tus padres»), para que el modelo del móvil no se líe.
 
 7.73
 - Diario: botón grande y enmarcado GENERAR RESUMEN CON IA (y REGENERAR cuando ya hay uno). El resumen ya no se escribe solo al mirar un periodo.

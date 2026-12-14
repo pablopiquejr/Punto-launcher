@@ -96,14 +96,25 @@ class DiaryAiTest {
         val d = SummaryPrompt.draft(s, prev, false)
         assertEquals("""
             Esta semana has apuntado 3 días y en general te has sentido bien, mejor que la anterior.
-            Cosas buenas que pasaron: Comida con mis padres, Un café con Laura y Paseo al sol.
+            Cosas buenas que pasaron: Comida con tus padres, Un café con Laura y Paseo al sol.
             Algo a mejorar, sin agobios: dormir antes.
             Objetivos para lo que viene: Leer 20 páginas y Correr.
             Cierre: agradece todo esto y sigue así.
         """.trimIndent(), d)
-        // lo que se le pide al modelo: solo redactarlo, sin añadir nada
+        // lo que se le pide al modelo: solo redactarlo, de tú y en español de España, sin añadir nada
         assertTrue(SummaryPrompt.rewrite(false).contains("No añadas nada"))
+        assertTrue(SummaryPrompt.rewrite(false).contains("español de España") && SummaryPrompt.rewrite(false).contains("de tú"))
+        assertTrue(SummaryPrompt.rewrite(true).contains("Write in English") && SummaryPrompt.rewrite(true).contains("\"you\""))
         assertTrue(SummaryPrompt.draft(s, null, true).startsWith("This week you wrote 3 days and overall you felt good."))
+    }
+
+    @Test fun lasNotasPasanASegundaPersona() {
+        assertEquals("Comida con tus padres y TUS amigos", SummaryPrompt.toYou("Comida con mis padres y MIS amigos", false))
+        assertEquals("Mi hermana", SummaryPrompt.toYou("Mi hermana", false).replace("Tu", "Mi"))
+        assertEquals("You slept well", SummaryPrompt.toYou("I slept well", true))
+        assertEquals("Cenar contigo y que te escuchen", SummaryPrompt.toYou("Cenar conmigo y que me escuchen", false))
+        assertEquals("Lunch with your mum, you are happy and you've slept", SummaryPrompt.toYou("Lunch with my mum, I am happy and I've slept", true))
+        assertEquals("Mimar al gato", SummaryPrompt.toYou("Mimar al gato", false)) // solo palabras enteras
     }
 
     @Test fun elModeloDelMovilRecibeElBorradorYGeminiLasNotas() {
