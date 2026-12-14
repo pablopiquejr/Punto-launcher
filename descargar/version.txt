@@ -1,7 +1,13 @@
-74
-7.69
+75
+7.70
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.70
+- Diario: el resumen de la semana, el mes y el año lo puede escribir una IA, en lenguaje natural, a partir de lo que apuntas: agradece lo bueno con detalles concretos, anima si ha costado y propone un paso pequeño.
+- Eliges la IA en Diario > RESUMEN CON IA y pegas su clave: Gemini (gratis, aistudio.google.com), Claude, ChatGPT o Mistral. Cada una usa su modelo predeterminado; puedes escribir otro.
+- Solo se envía el texto del periodo que miras, y el resumen se guarda para no pedirlo otra vez mientras no cambies nada. Sin IA o sin conexión, sale el resumen sencillo.
+- Botón OTRA VERSIÓN para pedir un resumen distinto.
 
 7.69
 - Diario: puedes tocar en medio del texto para editarlo; el cursor (rojo, parpadeando) va donde tocas.

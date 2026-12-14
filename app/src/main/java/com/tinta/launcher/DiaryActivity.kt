@@ -169,6 +169,18 @@ class DiaryActivity : Activity() {
             }
         }
 
+        // ---- resumen con IA
+        section("RESUMEN CON IA")
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(0, px(8f), 0, px(8f))
+            val prov = DiaryAi.provider(this@DiaryActivity)
+            addView(para("IA QUE ESCRIBE EL RESUMEN", 1.8f, pal.dim), LinearLayout.LayoutParams(-1, -2))
+            addView(para(if (DiaryAi.enabled(this@DiaryActivity)) prov!!.label else "NINGUNA", 3f, pal.fg, 8f), LinearLayout.LayoutParams(-1, -2))
+            addView(para("Con la clave de tu IA (Gemini es gratis; Claude, ChatGPT o Mistral también valen), la IA escribe el resumen de la semana, el mes y el año a partir de lo que apuntas.",
+                1.8f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
+            setOnClickListener { askKey() }
+        }, LinearLayout.LayoutParams(-1, -2))
+
         // ---- aviso
         section("AVISO")
         val t = cfg.diaryTime
@@ -180,7 +192,115 @@ class DiaryActivity : Activity() {
                 1.8f, pal.dim, 8f), LinearLayout.LayoutParams(-1, -2))
             setOnClickListener { pickTime() }
         }, LinearLayout.LayoutParams(-1, -2))
-        box.addView(para("Todo se guarda solo en este móvil.", 1.5f, pal.dim, 18f), LinearLayout.LayoutParams(-1, -2))
+        box.addView(para(if (DiaryAi.enabled(this)) I18n.tr("Todo se guarda solo en este móvil. Para el resumen con IA se envía el texto de ese periodo a") +
+            " " + DiaryAi.provider(this)!!.company + "." else I18n.tr("Todo se guarda solo en este móvil."), 1.5f, pal.dim, 18f, raw = true), LinearLayout.LayoutParams(-1, -2))
+    }
+
+    // ---------------------------------------------------------------- resumen con IA
+    /** Resumen pedido en este momento (para no pintar uno que ya no se está mirando). */
+    private var aiWanted: String? = null
+    private val aiErrors = HashMap<String, String>()
+    private val aiRunning = HashSet<String>()
+
+    /**
+     * El texto del resumen: el de Gemini si hay clave (guardado o pidiéndolo ahora) y, si no, el sencillo.
+     * Mientras Gemini escribe se ve el sencillo con un aviso; al llegar se cambia.
+     */
+    private fun aiSummary(s: Diary.Summary, prev: Diary.Summary) {
+        val simple = Diary.message(s, prev)
+        if (!DiaryAi.enabled(this)) {
+            box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            return
+        }
+        val en = I18n.en
+        val prov = DiaryAi.provider(this)!!
+        val sig = DiaryAi.signature(s, en, prov.id + DiaryAi.model(this, prov))
+        aiWanted = sig
+        val done = DiaryAi.cached(this, sig)
+        if (done != null) {
+            box.addView(para(I18n.tr("ESCRITO POR") + " " + prov.label, 1.5f, pal.dim, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            box.addView(para(done, 2f, pal.fg, 8f, raw = true), LinearLayout.LayoutParams(-1, -2))
+            box.addView(dots(1.8f, pal.dim).apply {
+                text = "OTRA VERSION >"; setPadding(0, px(10f), 0, px(4f))
+                setOnClickListener { DiaryAi.store(this@DiaryActivity, sig, ""); build() }
+            })
+            return
+        }
+        box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+        val err = aiErrors[sig]
+        if (err != null) {
+            box.addView(para(err, 1.6f, pal.dim, 10f), LinearLayout.LayoutParams(-1, -2))
+            box.addView(dots(1.8f, pal.accent).apply {
+                text = "REINTENTAR >"; setPadding(0, px(10f), 0, px(4f))
+                setOnClickListener { aiErrors.remove(sig); build() }
+            })
+            return
+        }
+        box.addView(para("LA IA ESTA ESCRIBIENDO EL RESUMEN…", 1.6f, pal.accent, 10f), LinearLayout.LayoutParams(-1, -2))
+        runAi(s, prev, sig, en)
+    }
+
+    private fun runAi(s: Diary.Summary, prev: Diary.Summary, sig: String, en: Boolean) {
+        if (!aiRunning.add(sig)) return
+        val prompt = DiaryAi.prompt(s, prev, en)
+        Thread {
+            val result = try { Result.success(DiaryAi.generate(this, prompt)) } catch (e: Throwable) { Result.failure(e) }
+            runOnUiThread {
+                aiRunning.remove(sig)
+                result.onSuccess { DiaryAi.store(this, sig, it) }
+                result.onFailure { aiErrors[sig] = DiaryAi.errorText(it) }
+                if (!isFinishing && !isDestroyed && aiWanted == sig) build()
+            }
+        }.start()
+    }
+
+    /** Primero eliges la IA; después pegas su clave (y, si quieres, otro modelo). */
+    private fun askKey() {
+        val provs = DiaryAi.Provider.entries
+        val names = listOf(I18n.tr("Ninguna (resumen sencillo)")) + provs.map { p ->
+            p.label.lowercase().replaceFirstChar { it.uppercase() } + " (" + p.company + ")" +
+                (if (p == DiaryAi.Provider.GEMINI) " · " + I18n.tr("gratis") else "") +
+                (if (DiaryAi.key(this, p).isNotBlank()) " · " + I18n.tr("con clave") else "")
+        }
+        val cur = DiaryAi.provider(this)?.takeIf { DiaryAi.enabled(this) }
+        Dialogs.builder(this, pal.isLight).setTitle("IA para el resumen")
+            .setSingleChoiceItems(names.toTypedArray(), if (cur == null) 0 else provs.indexOf(cur) + 1) { d, w ->
+                d.dismiss()
+                if (w == 0) { DiaryAi.configure(this, null); aiErrors.clear(); build() } else askKey(provs[w - 1])
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun askKey(p: DiaryAi.Provider) {
+        fun edit(text: String, hint: String) = EditText(this).apply {
+            setText(text); this.hint = hint; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val key = edit(DiaryAi.key(this, p), p.keyHint)
+        val def = DiaryAi.defaultModel(p)
+        val model = edit(DiaryAi.model(this, p), I18n.tr("Modelo") + ": " + def.ifBlank { I18n.tr("el más reciente") })
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(px(22f), px(8f), px(22f), 0)
+            addView(key); addView(model)
+        }
+        val msg = StringBuilder()
+        msg.append(I18n.tr("Pega tu clave de API. Se consigue en")).append(" ").append(p.where).append(". ")
+        when (p) {
+            DiaryAi.Provider.GEMINI -> msg.append(I18n.tr("Es gratis. Con la clave gratuita, Google puede usar lo que envías para mejorar sus productos."))
+            DiaryAi.Provider.CLAUDE -> msg.append(I18n.tr("La suscripción de Claude no incluye la API: la clave se crea aparte y se paga por uso (un resumen cuesta céntimos)."))
+            DiaryAi.Provider.OPENAI -> msg.append(I18n.tr("La suscripción de ChatGPT no incluye la API: la clave se crea aparte y se paga por uso (un resumen cuesta céntimos)."))
+            DiaryAi.Provider.MISTRAL -> msg.append(I18n.tr("Tiene un plan gratuito con límites."))
+        }
+        msg.append(" ").append(I18n.tr("Cuando miras un resumen, se envía solo el texto de ese periodo. El modelo puedes dejarlo vacío para usar el predeterminado."))
+        Dialogs.builder(this, pal.isLight).setTitle(p.label.lowercase().replaceFirstChar { it.uppercase() } + " (" + p.company + ")")
+            .setMessage(msg.toString())
+            .setView(col)
+            .setPositiveButton("Guardar") { _, _ ->
+                val k = key.text.toString()
+                DiaryAi.configure(this, if (k.isBlank()) null else p, k, model.text.toString())
+                aiErrors.clear(); build()
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     /**
@@ -273,7 +393,7 @@ class DiaryActivity : Activity() {
         }
         // unas palabras según cómo ha ido (no solo datos)
         val prev = Diary.summary(this, span, Diary.shift(span, spanDay, -1))
-        box.addView(para(Diary.message(s, prev), 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
+        aiSummary(s, prev)
         val avg = Math.round(s.average)
         box.addView(dots(3.2f, pal.fg).apply {
             raw = true; text = I18n.tr("MEDIA") + ": " + I18n.tr(Diary.moodName(avg)); setPadding(0, px(16f), 0, 0)
