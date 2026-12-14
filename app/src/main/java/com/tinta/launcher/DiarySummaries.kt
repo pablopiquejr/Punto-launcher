@@ -39,7 +39,7 @@ object DiarySummaries {
     const val EXTRA_SPAN = "span"
     const val EXTRA_DAY = "spanDay"
 
-    fun signature(ctx: Context, span: Diary.Span, day: LocalDate, en: Boolean = I18n.en) =
+    fun signature(ctx: Context, span: Diary.Span, day: LocalDate, en: Boolean = DiaryAi.answerEn(ctx)) =
         DiaryAi.signature(Diary.summary(ctx, span, day), en, DiaryAi.author(ctx))
 
     fun isRunning(sig: String) = sig in running
@@ -50,7 +50,7 @@ object DiarySummaries {
      */
     fun run(ctx: Context, span: Diary.Span, day: LocalDate, done: ((Boolean) -> Unit)? = null): Boolean {
         val app = ctx.applicationContext
-        val en = I18n.en
+        val en = DiaryAi.answerEn(app)
         val s = Diary.summary(app, span, day)
         if (s.days == 0 || !DiaryAi.ready(app)) return false
         val gen = DiaryAi.generator(app, en) ?: return false
@@ -59,10 +59,16 @@ object DiarySummaries {
         errors.remove(sig)
         val prev = Diary.summary(app, span, Diary.shift(span, s.from, -1))
         val local = DiaryAi.mode(app) == DiaryAi.Mode.LOCAL
-        // al modelo pequeño del móvil se le da todo masticado (solo tiene que redactarlo); a Gemini, las notas enteras
-        val notes = if (local) SummaryPrompt.draft(s, prev, en) else SummaryPrompt.notes(s, prev, en)
+        val notesEn = I18n.en // tus notas suelen estar en el idioma de Punto (cada una se comprueba aparte)
         changed()
         scope.launch {
+            // al modelo pequeño del móvil se le da todo masticado (solo tiene que redactarlo); a Gemini, las notas enteras.
+            // Si tus notas están en otro idioma que la respuesta, primero se traducen: así no le llega una mezcla.
+            val notes = if (local) {
+                val foreign = SummaryPrompt.foreign(s, en, notesEn)
+                val tr = if (foreign.isEmpty()) emptyMap() else foreign.zip(gen.translate(foreign, en)).toMap()
+                SummaryPrompt.draft(s, prev, en, notesEn, tr)
+            } else SummaryPrompt.notes(s, prev, en)
             val r = gen.generateWeeklySummary(notes)
             running.remove(sig)
             r.onSuccess { DiaryAi.store(app, sig, it); notify(app, s, it) }
@@ -108,7 +114,7 @@ object DiarySummaries {
         return run(ctx, span, day) { done() }
     }
 
-    /** Qué periodos se acaban de cerrar con el día [yesterday] (el lunes, la semana; el día 1, el mes; el 1 de enero, el año). */
+    /** Qué periodos terminan con el día [yesterday] (domingo: la semana; último día del mes: el mes; 31 de diciembre: el año). */
     fun closed(yesterday: LocalDate): List<Diary.Span> = buildList {
         if (yesterday.dayOfWeek == java.time.DayOfWeek.SUNDAY) add(Diary.Span.WEEK)
         if (yesterday.plusDays(1).dayOfMonth == 1) add(Diary.Span.MONTH)
@@ -116,23 +122,36 @@ object DiarySummaries {
     }
 
     /**
-     * Por la mañana, para cada periodo que acaba de cerrarse y tiene días apuntados, se escribe su resumen
-     * en segundo plano (JobScheduler: puede tardar más de un minuto) y llega la notificación.
+     * Programa el resumen de los periodos que terminan el día [lastDay] (domingo: semana; último día del mes: mes;
+     * 31 de diciembre: año), si tienen días apuntados y aún no está escrito. Se escribe en segundo plano
+     * (JobScheduler: puede tardar más de un minuto) y llega la notificación.
      */
-    fun scheduleClosed(ctx: Context, today: LocalDate = LocalDate.now()) {
+    fun scheduleFor(ctx: Context, lastDay: LocalDate) {
         val app = ctx.applicationContext
         if (!DiaryAi.ready(app)) return
         val js = app.getSystemService(JobScheduler::class.java) ?: return
-        val y = today.minusDays(1)
-        for (span in closed(y)) {
-            val s = Diary.summary(app, span, y)
-            if (s.days == 0 || DiaryAi.cached(app, DiaryAi.signature(s, I18n.en, DiaryAi.author(app))) != null) continue
-            val extras = PersistableBundle().apply { putString(EXTRA_SPAN, span.name); putString(EXTRA_DAY, y.toString()) }
+        for (span in closed(lastDay)) {
+            val s = Diary.summary(app, span, lastDay)
+            if (s.days == 0 || DiaryAi.cached(app, DiaryAi.signature(s, DiaryAi.answerEn(app), DiaryAi.author(app))) != null) continue
+            val extras = PersistableBundle().apply { putString(EXTRA_SPAN, span.name); putString(EXTRA_DAY, lastDay.toString()) }
             val job = JobInfo.Builder(JOB + span.ordinal, ComponentName(app, DiarySummaryJob::class.java))
                 .setExtras(extras).setOverrideDeadline(15 * 60 * 1000L)
             try { js.schedule(job.build()) } catch (_: Exception) { }
         }
     }
+
+    /**
+     * Al completar el último día de un periodo (o en el aviso de esa noche si ya estaba completo) se escribe su resumen.
+     * Si ese día no se llegó a completar, a la mañana siguiente se escribe igual con lo que haya ([scheduleClosed]).
+     */
+    fun onDayDone(ctx: Context, day: LocalDate, today: LocalDate = LocalDate.now()) {
+        if (day.isBefore(today.minusDays(1)) || day.isAfter(today)) return // días viejos: no avisar de periodos pasados
+        if (Diary.complete(Diary.get(ctx, day))) scheduleFor(ctx, day)
+    }
+
+    /** Por la mañana: si ayer terminó un periodo y su resumen no se escribió, se escribe ahora. */
+    fun scheduleClosed(ctx: Context, today: LocalDate = LocalDate.now()) = scheduleFor(ctx, today.minusDays(1))
+
 }
 
 /** Escribe en segundo plano el resumen de un periodo que se acaba de cerrar. */

@@ -96,16 +96,144 @@ class DiaryAiTest {
         val d = SummaryPrompt.draft(s, prev, false)
         assertEquals("""
             Esta semana has apuntado 3 días y en general te has sentido bien, mejor que la anterior.
-            Cosas buenas que pasaron: Comida con tus padres, Un café con Laura y Paseo al sol.
+            Cosas buenas que pasaron: comida con tus padres, un café con Laura y paseo al sol.
             Algo a mejorar, sin agobios: dormir antes.
-            Objetivos para lo que viene: Leer 20 páginas y Correr.
+            Objetivos para lo que viene: leer 20 páginas y correr.
             Cierre: agradece todo esto y sigue así.
         """.trimIndent(), d)
         // lo que se le pide al modelo: solo redactarlo, de tú y en español de España, sin añadir nada
         assertTrue(SummaryPrompt.rewrite(false).contains("No añadas nada"))
-        assertTrue(SummaryPrompt.rewrite(false).contains("español de España") && SummaryPrompt.rewrite(false).contains("de tú"))
-        assertTrue(SummaryPrompt.rewrite(true).contains("Write in English") && SummaryPrompt.rewrite(true).contains("\"you\""))
+        assertTrue(SummaryPrompt.rewrite(false).contains("español de España") && SummaryPrompt.rewrite(false).contains("segunda persona")
+            && SummaryPrompt.rewrite(false).contains("Sin saludos"))
+        assertTrue(SummaryPrompt.rewrite(true).contains("in English") && SummaryPrompt.rewrite(true).contains("\"you\""))
         assertTrue(SummaryPrompt.draft(s, null, true).startsWith("This week you wrote 3 days and overall you felt good."))
+    }
+
+    @Test fun elIdiomaDelResumenSeEligeAparte() {
+        assertEquals(DiaryAi.Lang.APP, DiaryAi.lang(ctx)); assertFalse(DiaryAi.answerEn(ctx))
+        DiaryAi.setLang(ctx, DiaryAi.Lang.EN); assertTrue(DiaryAi.answerEn(ctx))
+        thisWeek()
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        val seen = ArrayList<String>()
+        DiaryAi.generatorForTests = fakeGenerator("Hi.", seen)
+        assertTrue(DiarySummaries.run(ctx, Diary.Span.WEEK, LocalDate.now()))
+        shadowOf(Looper.getMainLooper()).idle()
+        // borrador en inglés; las notas (en español) se pasan a tú con las reglas del español
+        assertTrue(seen.single(), seen.single().startsWith("This week you wrote"))
+        // otro idioma, otro resumen guardado
+        assertNotEquals(DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.now()),
+            DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.now(), en = false))
+        assertEquals("Hi.", DiaryAi.cached(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.now())))
+        DiaryAi.setLang(ctx, DiaryAi.Lang.ES); assertFalse(DiaryAi.answerEn(ctx))
+        assertNull(DiaryAi.cached(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, LocalDate.now())))
+    }
+
+    @Test fun elResumenSaleElUltimoDiaDelPeriodo() {
+        DiaryAi.generatorForTests = fakeGenerator("Bien.")
+        val js = ctx.getSystemService(android.app.job.JobScheduler::class.java)
+        val sun = LocalDate.of(2026, 3, 8)
+        // domingo sin terminar: todavía no
+        Diary.save(ctx, DiaryEntry(sun, 4, "Paseo", "", ""))
+        DiarySummaries.onDayDone(ctx, sun, today = sun); assertTrue(js.allPendingJobs.isEmpty())
+        // al completarlo: el de la semana
+        Diary.save(ctx, DiaryEntry(sun, 4, "Paseo", "Dormir", "Leer"))
+        DiarySummaries.onDayDone(ctx, sun, today = sun)
+        assertEquals(listOf("WEEK"), js.allPendingJobs.map { it.extras.getString(DiarySummaries.EXTRA_SPAN) })
+        js.cancelAll()
+        // 31 de marzo (martes): el del mes
+        val end = LocalDate.of(2026, 3, 31)
+        Diary.save(ctx, DiaryEntry(end, 3, "a", "b", "c"))
+        DiarySummaries.onDayDone(ctx, end, today = end)
+        assertEquals(listOf("MONTH"), js.allPendingJobs.map { it.extras.getString(DiarySummaries.EXTRA_SPAN) })
+        js.cancelAll()
+        // 31 de diciembre de 2028 (domingo): semana, mes y año
+        val nye = LocalDate.of(2028, 12, 31)
+        Diary.save(ctx, DiaryEntry(nye, 5, "a", "b", "c"))
+        DiarySummaries.onDayDone(ctx, nye, today = nye)
+        assertEquals(setOf("WEEK", "MONTH", "YEAR"), js.allPendingJobs.map { it.extras.getString(DiarySummaries.EXTRA_SPAN) }.toSet())
+        js.cancelAll()
+        // un día viejo que editas ahora: no avisa de periodos pasados
+        DiarySummaries.onDayDone(ctx, sun, today = sun.plusDays(30)); assertTrue(js.allPendingJobs.isEmpty())
+    }
+
+    /** No es una prueba: deja en build/ cómo sería el borrador de una semana entera, para verlo. */
+    @Test fun ejemploDeUnaSemana() {
+        val mon = LocalDate.of(2026, 12, 7)
+        val days = listOf(
+            DiaryEntry(mon, 3, "Café con Marta antes del trabajo", "Me acosté tarde viendo series", "Dormir antes de las 12"),
+            DiaryEntry(mon.plusDays(1), 2, "Mi madre me llamó para ver qué tal", "Me agobié con el trabajo y no paré", "Hacer pausas cortas"),
+            DiaryEntry(mon.plusDays(2), 4, "Salí a correr 5 km", "Comí mal, a deshoras", "Preparar la comida la noche antes"),
+            DiaryEntry(mon.plusDays(3), 4, "Terminé el informe a tiempo", "Mirar menos el móvil", "Leer 20 páginas"),
+            DiaryEntry(mon.plusDays(4), 5, "Cena con mis amigos de la uni", "Gasté más de la cuenta", "Leer 20 páginas"),
+            DiaryEntry(mon.plusDays(5), 5, "Paseo por el Retiro con mi pareja", "", "Llamar a mi abuela"),
+            DiaryEntry(mon.plusDays(6), 4, "Comida en casa de mis padres", "Preparé poco la semana", "Dormir antes de las 12"))
+        days.forEach { Diary.save(ctx, it) }
+        Diary.save(ctx, DiaryEntry(mon.minusDays(3), 2, "", "", ""))
+        val s = Diary.summary(ctx, Diary.Span.WEEK, mon); val prev = Diary.summary(ctx, Diary.Span.WEEK, mon.minusDays(7))
+        File("build/screens").apply { mkdirs() }.let { File(it, "ejemplo_semana.txt") }.writeText(
+            "=== INSTRUCCIONES (ES) ===\n" + SummaryPrompt.rewrite(false) + "\n\n=== BORRADOR (ES) ===\n" + SummaryPrompt.draft(s, prev, false) +
+            "\n\n=== INSTRUCTIONS (EN) ===\n" + SummaryPrompt.rewrite(true) + "\n\n=== DRAFT (EN, notas en español) ===\n" + SummaryPrompt.draft(s, prev, true, notesEn = false) + "\n")
+    }
+
+    @Test fun detectaElIdiomaDeCadaNota() {
+        assertEquals(false, SummaryPrompt.isEnglish("Leer 20 páginas"))
+        assertEquals(false, SummaryPrompt.isEnglish("Comida con mis padres"))
+        assertEquals(true, SummaryPrompt.isEnglish("Lunch with my parents"))
+        assertNull(SummaryPrompt.isEnglish("Correr"))
+        assertEquals(listOf("Uno", "two"), SummaryPrompt.parseNumbered("Here you go:\n1. **Uno**\n2) two.\n", listOf("a", "b")))
+        assertEquals(listOf("Uno", "b"), SummaryPrompt.parseNumbered("1. Uno", listOf("a", "b"))) // si falta, la original
+    }
+
+    @Test fun quitaSaludosYApodos() {
+        assertEquals("Esta semana ha sido muy buena para ti.", SummaryPrompt.noGreeting("¡Hola, Pablo! Esta semana ha sido muy buena para ti."))
+        assertEquals("Esta semana ha sido buena.", SummaryPrompt.noGreeting("Querido amigo, esta semana ha sido buena."))
+        assertEquals("Esta semana, has disfrutado.", SummaryPrompt.noGreeting("Esta semana, amigo mío, has disfrutado."))
+        assertEquals("Hola, esta semana ha sido larga, pero bien.".let { SummaryPrompt.noGreeting(it) }, "Esta semana ha sido larga, pero bien.")
+        assertEquals("Amigos y familia te han acompañado.", SummaryPrompt.noGreeting("Amigos y familia te han acompañado."))
+        assertEquals("This week has been great for you.", SummaryPrompt.noGreeting("Hi there! This week has been great for you."))
+    }
+
+    @Test fun siElResumenVaEnOtroIdiomaPrimeroTraduceTusNotas() {
+        // Punto en español, notas en español, resumen en inglés
+        DiaryAi.setLang(ctx, DiaryAi.Lang.EN)
+        val today = LocalDate.now()
+        Diary.save(ctx, DiaryEntry(today, 5, "Comida con mis padres", "Dormir antes", "Leer 20 páginas"))
+        fakeModel(File(ctx.filesDir, "models/" + LocalModelStore.FILE))
+        val asked = ArrayList<Pair<String, String>>()
+        LocalLlmService.runnerForTests = { _, _, system, notes ->
+            asked += system to notes
+            if (system == SummaryPrompt.translate(true))
+                notes.lines().joinToString("\n") { l -> l.substringBefore(". ") + ". EN(" + l.substringAfter(". ") + ")" }
+            else "Hello, my friend! This week has been very good for you."
+        }
+        val service = Robolectric.buildService(LocalLlmService::class.java).create().get()
+        shadowOf(ctx).setComponentNameAndServiceForBindService(ComponentName(ctx, LocalLlmService::class.java), service.onBind(Intent()))
+        var ok: Boolean? = null
+        assertTrue(DiarySummaries.run(ctx, Diary.Span.WEEK, today) { ok = it })
+        val end = System.currentTimeMillis() + 10_000
+        while (ok == null && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+        assertEquals(true, ok)
+        // 1º: traducir tus notas (ya pasadas a «tus»); 2º: redactar el borrador, todo en inglés
+        assertEquals(SummaryPrompt.translate(true), asked[0].first)
+        assertEquals("1. Comida con tus padres\n2. Dormir antes\n3. Leer 20 páginas", asked[0].second)
+        val draft = asked[1].second
+        assertEquals(SummaryPrompt.rewrite(true), asked[1].first)
+        assertTrue(draft, draft.contains("Good things that happened: EN(Comida con tus padres).") && draft.contains("EN(Leer 20 páginas)"))
+        assertFalse(draft, draft.contains("Good things that happened: Comida"))
+        // y sin el saludo que se inventó
+        assertEquals("This week has been very good for you.", DiaryAi.cached(ctx, DiarySummaries.signature(ctx, Diary.Span.WEEK, today)))
+        service.onDestroy()
+    }
+
+    @Test fun mismoIdiomaNoTraduce() {
+        val today = LocalDate.now()
+        Diary.save(ctx, DiaryEntry(today, 4, "Comida con mis padres", "", ""))
+        val s = Diary.summary(ctx, Diary.Span.WEEK, today)
+        assertTrue(SummaryPrompt.foreign(s, en = false, notesEn = false).isEmpty())
+        assertEquals(listOf("Comida con tus padres"), SummaryPrompt.foreign(s, en = true, notesEn = false))
+        // una nota escrita en inglés con Punto en español: se traduce al español
+        Diary.save(ctx, DiaryEntry(today.minusDays(0), 4, "Lunch with my parents", "", ""))
+        assertEquals(listOf("Lunch with your parents"), SummaryPrompt.foreign(Diary.summary(ctx, Diary.Span.WEEK, today), en = false, notesEn = false))
     }
 
     @Test fun lasNotasPasanASegundaPersona() {
@@ -308,7 +436,7 @@ class DiaryAiTest {
         t = texts(act.window.decorView)
         assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL") && t.contains("REGENERAR RESUMEN CON IA"))
         assertTrue(t.any { it.startsWith("Esta semana has sabido") })
-        assertTrue(asked.single().contains("Paseo con amigos"))
+        assertTrue(asked.single().contains("paseo con amigos", ignoreCase = true))
         // y llega la notificación con el resumen entero
         val n = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java)).allNotifications
             .single { it.extras.getString(android.app.Notification.EXTRA_TITLE)?.startsWith("Resumen de tu semana") == true }

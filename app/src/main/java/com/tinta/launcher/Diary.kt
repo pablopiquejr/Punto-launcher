@@ -332,7 +332,7 @@ class DiaryReceiver : BroadcastReceiver() {
         when (intent.action) {
             Diary.ACTION_MORNING -> { Diary.morning(ctx); DiarySummaries.scheduleClosed(ctx) }
             Diary.ACTION_REPOST -> Diary.refresh(ctx, alert = false)
-            else -> Diary.evening(ctx)
+            else -> { Diary.evening(ctx); DiarySummaries.onDayDone(ctx, java.time.LocalDate.now()) }
         }
         if (intent.action != Diary.ACTION_REPOST) Diary.schedule(ctx)
     }

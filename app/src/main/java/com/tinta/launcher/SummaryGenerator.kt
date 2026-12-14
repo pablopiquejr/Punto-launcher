@@ -7,6 +7,9 @@ package com.tinta.launcher
 interface SummaryGenerator {
     /** [notes]: las notas del periodo ya formateadas ([SummaryPrompt.notes]). */
     suspend fun generateWeeklySummary(notes: String): Result<String>
+
+    /** Traduce frases cortas al inglés ([toEn]) o al español. Si no sabe o falla, las devuelve tal cual. */
+    suspend fun translate(phrases: List<String>, toEn: Boolean): List<String> = phrases
 }
 
 /** Errores del resumen con IA, con un código para elegir el mensaje que se muestra. */

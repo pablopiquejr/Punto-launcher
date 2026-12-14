@@ -29,6 +29,13 @@ object DiaryAi {
     fun mode(ctx: Context): Mode = Mode.entries.firstOrNull { it.id == prefs(ctx).getString("aiMode", null) } ?: Mode.LOCAL
     fun setMode(ctx: Context, m: Mode) { prefs(ctx).edit().putString("aiMode", m.id).apply() }
 
+    /** Idioma en que escribe la IA: el de Punto, o siempre español o siempre inglés (algunos modelos pequeños van mejor en inglés). */
+    enum class Lang(val id: String) { APP("app"), ES("es"), EN("en") }
+    fun lang(ctx: Context): Lang = Lang.entries.firstOrNull { it.id == prefs(ctx).getString("aiLang", null) } ?: Lang.APP
+    fun setLang(ctx: Context, l: Lang) { prefs(ctx).edit().putString("aiLang", l.id).apply() }
+    /** La IA responde en inglés. */
+    fun answerEn(ctx: Context): Boolean = when (lang(ctx)) { Lang.APP -> I18n.en; Lang.ES -> false; Lang.EN -> true }
+
     fun geminiKey(ctx: Context): String = prefs(ctx).getString("aiKey_gemini", "") ?: ""
     fun geminiModel(ctx: Context): String = prefs(ctx).getString("aiModelUser_gemini", "") ?: ""
     fun setGemini(ctx: Context, key: String, model: String) {

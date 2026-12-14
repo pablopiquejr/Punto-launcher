@@ -10,6 +10,7 @@ object SummaryPrompt {
     fun system(en: Boolean): String = if (en) """
         You help someone look back on a period of their wellbeing diary. Reply in English, in the second person, speaking to them as "you".
         Their notes are written in the first person ("my parents"): when you mention them, switch to "you" ("your parents").
+        Start straight away: no greeting, no names, no nicknames, no words like "friend" or "dear".
         Write a short summary (120 to 200 words) in exactly these four numbered parts:
         1. The good: specific good things that happened and why they matter.
         2. What to improve: kind and practical, without judging.
@@ -20,6 +21,7 @@ object SummaryPrompt {
     """.trimIndent() else """
         Ayudas a alguien a repasar un periodo de su diario de bienestar. Responde en español de España, en segunda persona, hablándole de tú (nunca de usted).
         Sus notas están escritas en primera persona («mis padres»): al contarlas, pásalas a tú («tus padres»).
+        Empieza directamente, sin saludos, sin nombres, sin apodos y sin palabras como «amigo» o «querido».
         Escribe un resumen breve (120 a 200 palabras) con exactamente estas cuatro partes numeradas:
         1. Lo bueno: cosas buenas concretas que pasaron y por qué importan.
         2. Qué mejorar: con amabilidad y de forma práctica, sin juzgar.
@@ -78,16 +80,92 @@ object SummaryPrompt {
 
     /** Instrucciones para el modelo pequeño: reescribir el borrador, sin añadir nada. */
     fun rewrite(en: Boolean): String = if (en) """
-        Rewrite the notes below as one short, warm message to a friend.
-        Write in English, in the second person, speaking to them as "you". Never talk about yourself.
-        One paragraph, 4 to 6 sentences. Keep the same order.
+        Rewrite the notes below as one short, positive paragraph in English, in the second person ("you", "your").
+        Start straight away, for example: "This week has been very good for you…".
+        No greeting, no names, no nicknames, no words like "friend" or "dear". Never talk about yourself.
+        4 to 6 sentences, in the same order as the notes.
         Use only what the notes say. Do not add anything. No lists, no emojis, no titles.
     """.trimIndent() else """
-        Reescribe las notas de abajo como un mensaje corto y cariñoso para un amigo.
-        Escribe en español de España y en segunda persona, hablándole de tú (tú, tu, te, contigo). Nunca uses usted ni hables de ti.
-        Un solo párrafo, de 4 a 6 frases. Mantén el mismo orden.
+        Reescribe las notas de abajo como un párrafo breve y positivo, en español de España y en segunda persona (ti, tu, te).
+        Empieza directamente, por ejemplo: «Esta semana ha sido muy buena para ti…».
+        Sin saludos, sin nombres, sin apodos y sin palabras como «amigo» o «querido». Nunca hables de ti.
+        De 4 a 6 frases, en el mismo orden que las notas.
         Usa solo lo que dicen las notas. No añadas nada. Sin listas, sin emojis, sin títulos.
     """.trimIndent()
+
+    /** Instrucciones para traducir tus notas antes de dárselas al modelo (así no le llega una mezcla de idiomas). */
+    fun translate(toEn: Boolean): String = if (toEn) """
+        Translate each numbered line from Spanish into simple, natural English.
+        Keep the same numbers, one line each. Write only the numbered translations, nothing else.
+    """.trimIndent() else """
+        Traduce cada línea numerada del inglés al español de España, de forma sencilla y natural.
+        Mantén los mismos números, una línea cada una. Escribe solo las traducciones numeradas, nada más.
+    """.trimIndent()
+
+    /** Las frases numeradas para traducir: «1. …». */
+    fun numbered(phrases: List<String>) = phrases.mapIndexed { i, p -> "${i + 1}. $p" }.joinToString("\n")
+
+    /** Lee la respuesta numerada; si falta alguna línea, se queda la frase original. */
+    fun parseNumbered(text: String, original: List<String>): List<String> {
+        val got = HashMap<Int, String>()
+        for (line in text.lines()) {
+            val m = Regex("^\\s*(\\d+)\\s*[.):-]\\s*(.+)$").find(line) ?: continue
+            val t = clean(m.groupValues[2]).trim().trim('"', '«', '»').trimEnd('.')
+            if (t.isNotBlank()) got.putIfAbsent(m.groupValues[1].toInt(), t)
+        }
+        return original.mapIndexed { i, o -> got[i + 1] ?: o }
+    }
+
+    private val ES_WORDS = setOf("de", "la", "el", "que", "y", "con", "en", "los", "las", "mi", "mis", "tu", "tus", "por", "para",
+        "un", "una", "del", "al", "me", "te", "se", "más", "muy", "antes", "después", "casa", "día", "hoy", "ayer", "no", "es", "lo")
+    private val EN_WORDS = setOf("the", "and", "with", "my", "your", "to", "of", "in", "i", "for", "before", "after", "more", "at",
+        "on", "was", "is", "it", "home", "day", "today", "yesterday", "not", "did", "had", "got", "went")
+
+    /** ¿Esta nota está en inglés? (null si no se sabe: palabras sueltas como «Correr»). */
+    fun isEnglish(t: String): Boolean? {
+        if (t.any { it in "áéíóúñÁÉÍÓÚÑ¿¡" }) return false
+        val ws = Regex("[\\p{L}']+").findAll(t.lowercase()).map { it.value }.toList()
+        val es = ws.count { it in ES_WORDS }; val en = ws.count { it in EN_WORDS }
+        return when { en > es -> true; es > en -> false; else -> null }
+    }
+
+    /** Una nota lista para el borrador: en una línea, sin punto final y en segunda persona (en su propio idioma). */
+    fun phrase(t: String, notesEn: Boolean): String {
+        val x = t.replace('\n', ' ').trim().trimEnd('.')
+        return toYou(x, isEnglish(x) ?: notesEn)
+    }
+
+    class Picks(val good: List<String>, val improve: List<String>, val goals: List<String>) {
+        val all get() = (good + improve + goals).distinct()
+    }
+
+    /** Lo que va a salir en el borrador: las mejores cosas buenas, y lo más reciente para mejorar y de objetivos. */
+    fun picks(s: Diary.Summary, notesEn: Boolean): Picks {
+        fun distinct(es: List<String>) = es.map { phrase(it, notesEn) }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+        val many = if (s.span == Diary.Span.WEEK) 3 else 4
+        return Picks(
+            distinct(s.grateful.sortedWith(compareByDescending<DiaryEntry> { it.mood }.thenByDescending { it.date }).map { it.grateful }).take(many),
+            distinct(s.improve.sortedByDescending { it.date }.map { it.improve }).take(2),
+            distinct(s.goals.sortedByDescending { it.date }.map { it.goal }).take(3))
+    }
+
+    /** Las notas que están en otro idioma que la respuesta (hay que traducirlas antes). */
+    fun foreign(s: Diary.Summary, en: Boolean, notesEn: Boolean): List<String> =
+        picks(s, notesEn).all.filter { (isEnglish(it) ?: notesEn) != en }
+
+    /** Quita saludos o apodos que a veces añade el modelo («¡Hola!», «Querido amigo,», «amigo mío»). */
+    fun noGreeting(t: String): String {
+        var x = t.trim()
+        val greets = listOf(
+            Regex("^¡?\\s*(hola|hey|buenas|hi|hello)\\b[^.!?\\n]{0,25}?[!:]\\s*", RegexOption.IGNORE_CASE),          // «¡Hola, Pablo!»
+            Regex("^¡?\\s*(hola|hey|buenas|hi|hello)\\s*[,.]\\s*", RegexOption.IGNORE_CASE),                           // «Hola, …»
+            Regex("^(querid[oa]s?|dear)\\s+[^.!?,\\n]{0,25}?[,!:]\\s*", RegexOption.IGNORE_CASE),                   // «Querido amigo,»
+            Regex("^(amig[oa]s? mí[oa]s?|my friend|friend)\\s*[,!:]\\s*", RegexOption.IGNORE_CASE))                  // «Amigo mío,»
+        repeat(2) { greets.forEach { g -> x = g.replace(x, "") } }
+        x = x.replace(Regex(",\\s*(amig[oa]s? mí[oa]s?|mi querid[oa]|querid[oa] amig[oa]|my friend|my dear)(?=[\\s,.!?])", RegexOption.IGNORE_CASE), "")
+        return x.replaceFirstChar { it.uppercase() }
+    }
+
 
     private val ES_YOU = mapOf("mi" to "tu", "mis" to "tus", "me" to "te", "conmigo" to "contigo", "yo" to "tú",
         "mío" to "tuyo", "mía" to "tuya", "míos" to "tuyos", "mías" to "tuyas")
@@ -117,13 +195,15 @@ object SummaryPrompt {
     }
 
     /** El borrador ya masticado: frases cortas con lo que hay que decir, en orden. */
-    fun draft(s: Diary.Summary, prev: Diary.Summary?, en: Boolean): String {
-        fun c(t: String, n: Int = 70) = toYou(t.replace('\n', ' ').trim().trimEnd('.'), en).let { if (it.length > n) it.take(n).trimEnd() + "…" else it }
+    fun draft(s: Diary.Summary, prev: Diary.Summary?, en: Boolean, notesEn: Boolean = en, tr: Map<String, String> = emptyMap()): String {
+        // las notas están en el idioma en que las escribiste; si no es el de la respuesta, llegan ya traducidas en [tr]
+        // en medio de una frase, sin mayúscula inicial (salvo siglas o «I»)
+        fun low(t: String) = if (t.length > 1 && t[1].isLowerCase() && !t.startsWith("I ") && !t.startsWith("I'")) t.replaceFirstChar { it.lowercase() } else t
+        fun c(t: String, n: Int = 70) = low(tr[t] ?: t).let { if (it.length > n) it.take(n).trimEnd() + "…" else it }
         fun join(xs: List<String>) = when (xs.size) {
             0 -> ""; 1 -> xs[0]
             else -> xs.dropLast(1).joinToString(", ") + (if (en) " and " else " y ") + xs.last()
         }
-        fun distinct(es: List<String>) = es.map { c(it) }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
         val fem = s.span == Diary.Span.WEEK
         val period = when (s.span) {
             Diary.Span.WEEK -> if (en) "this week" else "esta semana"
@@ -133,10 +213,8 @@ object SummaryPrompt {
         val avg = s.average
         val mood = Diary.moodName(Math.round(avg).coerceIn(1, 5)).lowercase()
         val moodEn = mapOf("mal" to "bad", "regular" to "so-so", "normal" to "okay", "bien" to "good", "genial" to "great")[mood] ?: mood
-        val many = if (s.span == Diary.Span.WEEK) 3 else 4
-        val good = distinct(s.grateful.sortedWith(compareByDescending<DiaryEntry> { it.mood }.thenByDescending { it.date }).map { it.grateful }).take(many)
-        val improve = distinct(s.improve.sortedByDescending { it.date }.map { it.improve }).take(2)
-        val goals = distinct(s.goals.sortedByDescending { it.date }.map { it.goal }).take(3)
+        val p = picks(s, notesEn)
+        val good = p.good.map { c(it) }; val improve = p.improve.map { c(it) }; val goals = p.goals.map { c(it) }
         val out = ArrayList<String>()
         // 1. cómo ha ido
         var how = if (en) "${period.replaceFirstChar { it.uppercase() }} you wrote ${s.days} ${if (s.days == 1) "day" else "days"} and overall you felt $moodEn"
@@ -155,9 +233,10 @@ object SummaryPrompt {
         // 4. objetivos
         if (goals.isNotEmpty()) out += (if (en) "Goals for what's next: " else "Objetivos para lo que viene: ") + join(goals) + "."
         // 5. cierre, según cómo ha ido
+        val r = Math.round(avg) // el mismo redondeo que «te has sentido …», para que el cierre cuadre
         out += when {
-            avg >= 4f -> if (en) "Closing: be grateful for all this and keep going like this." else "Cierre: agradece todo esto y sigue así."
-            avg >= 3f -> if (en) "Closing: ordinary days count too; step by step." else "Cierre: los días normales también cuentan; paso a paso."
+            r >= 4 -> if (en) "Closing: be grateful for all this and keep going like this." else "Cierre: agradece todo esto y sigue así."
+            r >= 3 -> if (en) "Closing: ordinary days count too; step by step." else "Cierre: los días normales también cuentan; paso a paso."
             else -> if (en) "Closing: hard days pass, the good things are still there and what's next can be better."
                 else "Cierre: los días difíciles pasan, lo bueno sigue ahí y lo que viene puede ser mejor."
         }

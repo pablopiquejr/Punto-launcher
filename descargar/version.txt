@@ -1,7 +1,13 @@
-79
-7.74
+80
+7.75
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.75
+- Resumen con IA: eliges el idioma del resumen aparte del de Punto (COMO PUNTO, ESPAÑOL o INGLÉS). Útil con modelos pequeños que escriben mejor en inglés.
+- Si tus notas están en otro idioma que el resumen, primero el modelo las traduce una a una y luego escribe: no le llega una mezcla de idiomas.
+- Sin saludos, nombres ni apodos («amigo mío»…): empieza directamente («Esta semana ha sido muy buena para ti…»). Si el modelo se inventa alguno, se quita.
+- El resumen de la semana sale el domingo, el del mes el último día del mes y el del año el 31 de diciembre, al completar ese día (o en el aviso de esa noche). Si no lo completas, a la mañana siguiente. Siempre llega en una notificación, también cuando lo pides con el botón.
 
 7.74
 - Resumen con IA: siempre te habla de tú (segunda persona), en español de España si Punto está en español y en inglés si está en inglés.

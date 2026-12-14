@@ -280,6 +280,18 @@ class DiaryActivity : Activity() {
             })
         }
         aiAdd(chips)
+        if (mode != DiaryAi.Mode.OFF) {
+            aiAdd(para("IDIOMA DEL RESUMEN", 1.6f, pal.dim, 10f))
+            val lang = DiaryAi.lang(this)
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((l, n) in listOf(DiaryAi.Lang.APP to "COMO PUNTO", DiaryAi.Lang.ES to "ESPAÑOL", DiaryAi.Lang.EN to "INGLES")) {
+                row.addView(dots(2f, if (l == lang) pal.accent else pal.dim).apply {
+                    text = n; setPadding(0, px(6f), px(20f), px(6f))
+                    setOnClickListener { DiaryAi.setLang(this@DiaryActivity, l); DiarySummaries.errors.clear(); build() }
+                })
+            }
+            aiAdd(row)
+        }
         when (mode) {
             DiaryAi.Mode.LOCAL -> localModel()
             DiaryAi.Mode.CLOUD -> {
@@ -487,7 +499,7 @@ class DiaryActivity : Activity() {
             return
         }
         val local = mode == DiaryAi.Mode.LOCAL
-        val sig = DiaryAi.signature(s, I18n.en, DiaryAi.author(this))
+        val sig = DiaryAi.signature(s, DiaryAi.answerEn(this), DiaryAi.author(this))
         val done = DiaryAi.cached(this, sig)
         val busy = DiarySummaries.isRunning(sig)
         if (done != null) {
@@ -559,6 +571,7 @@ class DiaryActivity : Activity() {
         val e = DiaryEntry(editing, mood, grateful.trim(), improve.trim(), goal.trim())
         Diary.save(this, e)
         Diary.refresh(this) // si el chequeo está completo, quita la notificación; si no, la actualiza
+        DiarySummaries.onDayDone(this, e.date) // último día de la semana, el mes o el año: se escribe su resumen
         val msg = if (Diary.complete(e)) I18n.tr("Día guardado")
             else I18n.tr("Guardado") + ". " + I18n.tr("Te falta") + ": " + Diary.missing(e).joinToString(", ") { I18n.tr(it) }
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

@@ -32,13 +32,25 @@ class LocalLiteRtSummaryGenerator(
         val model = store.readyModel() ?: return Result.failure(AiError(AiError.NO_MODEL, "sin modelo"))
         return try {
             val text = withTimeout(TIMEOUT_MS) { ask(model.absolutePath, SummaryPrompt.rewrite(en), notes) }
-            val clean = SummaryPrompt.clean(text)
+            val clean = SummaryPrompt.noGreeting(SummaryPrompt.clean(text))
             if (clean.isBlank()) Result.failure(AiError(AiError.LOCAL, "respuesta vacía")) else Result.success(clean)
         } catch (e: CancellationException) {
             if (e is kotlinx.coroutines.TimeoutCancellationException) Result.failure(AiError(AiError.LOCAL, "tardó demasiado")) else throw e
         } catch (e: Exception) {
             Result.failure(if (e is AiError) e else AiError(AiError.LOCAL, e.message ?: "fallo del modelo"))
         }
+    }
+
+    /** Traduce tus notas con el mismo modelo, antes de pedirle el resumen (para no darle una mezcla de idiomas). */
+    override suspend fun translate(phrases: List<String>, toEn: Boolean): List<String> {
+        if (phrases.isEmpty()) return phrases
+        val model = store.readyModel() ?: return phrases
+        return try {
+            val text = withTimeout(TIMEOUT_MS) { ask(model.absolutePath, SummaryPrompt.translate(toEn), SummaryPrompt.numbered(phrases)) }
+            SummaryPrompt.parseNumbered(text, phrases)
+        } catch (e: CancellationException) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) phrases else throw e
+        } catch (_: Exception) { phrases }
     }
 
     /** Se conecta al servicio, le manda las notas y espera la respuesta; al acabar se desconecta (y el modelo se libera). */
