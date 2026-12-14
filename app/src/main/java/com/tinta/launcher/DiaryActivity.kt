@@ -49,7 +49,9 @@ class DiaryActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        load(LocalDate.now())
+        // desde la notificación se abre el día pendiente (hoy o ayer)
+        val asked = intent?.getStringExtra(Diary.EXTRA_DATE)?.let { try { LocalDate.parse(it) } catch (_: Exception) { null } }
+        load(asked?.takeIf { !it.isAfter(LocalDate.now()) } ?: LocalDate.now())
         spanDay = startDay(span)
         build()
         Diary.schedule(this)
@@ -183,43 +185,57 @@ class DiaryActivity : Activity() {
 
     /**
      * Campo de texto con la letra de puntos: un EditText invisible recibe el teclado (como el buscador del inicio)
-     * y encima se ve lo escrito en puntos, con un cursor «_» mientras escribes.
+     * y encima se ve lo escrito en puntos. Tocando en medio del texto el cursor va a ese sitio.
      */
     private fun field(value: String, onChange: (String) -> Unit): View {
         val frame = android.widget.FrameLayout(this)
-        val shown = para("", 2f, pal.fg, raw = true).apply { setPadding(0, px(6f), 0, px(8f)); lineGap = 4 }
+        val shown = DotEditView(this).apply {
+            dot = dp(2f); color = pal.fg; hintColor = pal.dim; cursorColor = pal.accent
+            hint = I18n.tr("Escribe aquí…"); setPadding(0, px(6f), 0, px(10f))
+        }
         val line = View(this).apply { setBackgroundColor(pal.dim); alpha = 0.6f }
-        val edit = EditText(this).apply {
+        lateinit var edit: EditText
+        fun render() {
+            shown.text = edit.text.toString()
+            shown.cursor = if (edit.hasFocus()) edit.selectionStart else -1
+            line.setBackgroundColor(if (edit.hasFocus()) pal.accent else pal.dim)
+        }
+        edit = object : EditText(this) {
+            override fun onSelectionChanged(selStart: Int, selEnd: Int) { super.onSelectionChanged(selStart, selEnd); if (isAttachedToWindow) render() }
+        }.apply {
             setText(value)
             alpha = 0f; background = null; isCursorVisible = false; textSize = 10f
+            isFocusable = true; isFocusableInTouchMode = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        fun render() {
-            val t = edit.text.toString()
-            val focused = edit.hasFocus()
-            shown.color = if (t.isEmpty() && !focused) pal.dim else pal.fg
-            shown.text = when { focused -> t + "_"; t.isEmpty() -> I18n.tr("Escribe aquí…"); else -> t }
-            line.setBackgroundColor(if (focused) pal.accent else pal.dim)
         }
         edit.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) { onChange(s?.toString() ?: ""); render() }
         })
-        // lo que ves es el final del texto: el cursor siempre va al final
-        edit.setOnFocusChangeListener { _, f -> if (f) edit.setSelection(edit.text.length); render() }
-        edit.setOnClickListener { edit.setSelection(edit.text.length) }
+        edit.setOnFocusChangeListener { _, _ -> render() }
+        // el toque lo recibe el texto de puntos: pone el cursor donde tocas y abre el teclado
+        shown.onTapAt = { i ->
+            edit.requestFocus()
+            edit.setSelection(i.coerceIn(0, edit.text.length))
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(edit, 0)
+            render()
+        }
         render()
-        frame.addView(shown, android.widget.FrameLayout.LayoutParams(-1, -2))
         frame.addView(edit, android.widget.FrameLayout.LayoutParams(-1, -1))
+        frame.addView(shown, android.widget.FrameLayout.LayoutParams(-1, -2))
         frame.addView(line, android.widget.FrameLayout.LayoutParams(-1, px(1.5f), Gravity.BOTTOM))
         return frame
     }
 
     private fun save() {
         if (mood == 0) { Toast.makeText(this, I18n.tr("Elige primero cómo te has sentido"), Toast.LENGTH_SHORT).show(); return }
-        Diary.save(this, DiaryEntry(editing, mood, grateful.trim(), improve.trim(), goal.trim()))
-        Toast.makeText(this, I18n.tr("Día guardado"), Toast.LENGTH_SHORT).show()
+        val e = DiaryEntry(editing, mood, grateful.trim(), improve.trim(), goal.trim())
+        Diary.save(this, e)
+        Diary.refresh(this) // si el chequeo está completo, quita la notificación; si no, la actualiza
+        val msg = if (Diary.complete(e)) I18n.tr("Día guardado")
+            else I18n.tr("Guardado") + ". " + I18n.tr("Te falta") + ": " + Diary.missing(e).joinToString(", ") { I18n.tr(it) }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         build()
     }
 
@@ -337,5 +353,112 @@ class MoodChart(ctx: Context, private val bars: List<Pair<String, Float>>, priva
                 }
             }
         }
+    }
+}
+
+/**
+ * Texto editable dibujado con la letra de puntos: parte las líneas sin perder la posición de cada letra,
+ * para poder pintar el cursor en su sitio y saber en qué letra has tocado.
+ */
+class DotEditView(ctx: Context) : View(ctx) {
+    var text = ""
+        set(v) { field = v; requestLayout(); invalidate() }
+    var hint = ""
+    /** Posición del cursor en [text] (-1 = sin cursor). */
+    var cursor = -1
+        set(v) { field = v; invalidate() }
+    var dot = 4f
+    var color = 0xFFF2F2F2.toInt()
+    var hintColor = 0xFF6E6E6E.toInt()
+    var cursorColor = 0xFFD71921.toInt()
+    var lineGap = 4
+    var onTapAt: ((Int) -> Unit)? = null
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Líneas como [inicio, fin) dentro del texto mostrado. */
+    private var lines: List<IntArray> = listOf(intArrayOf(0, 0))
+    private val charW get() = (DotFont.W + 1) * dot
+    private val lineH get() = (DotFont.H + lineGap) * dot
+    private val showsHint get() = text.isEmpty() && cursor < 0
+    private val shown get() = if (showsHint) hint else text
+
+    init { isClickable = true }
+
+    companion object {
+        /** Parte [t] en líneas de como mucho [max] letras, cortando por espacios; cada línea es [inicio, fin). */
+        fun wrap(t: String, max: Int): List<IntArray> {
+            val out = ArrayList<IntArray>()
+            var s = 0
+            while (true) {
+                val nl = t.indexOf('\n', s).let { if (it < 0) t.length else it }
+                var a = s
+                while (nl - a > max) {
+                    val b = t.lastIndexOf(' ', a + max)
+                    if (b <= a) { out += intArrayOf(a, a + max); a += max } else { out += intArrayOf(a, b); a = b + 1 }
+                }
+                out += intArrayOf(a, nl)
+                if (nl >= t.length) break
+                s = nl + 1
+            }
+            return out
+        }
+    }
+
+    private fun maxChars(w: Int) = ((w - paddingLeft - paddingRight + dot) / charW).toInt().coerceAtLeast(1)
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec)
+        lines = wrap(shown, maxChars(w))
+        val n = lines.size
+        val h = n * DotFont.H * dot + (n - 1) * lineGap * dot + paddingTop + paddingBottom
+        setMeasuredDimension(w, resolveSize(h.toInt(), hSpec))
+    }
+
+    /** Línea y columna de la posición [i] del texto. */
+    private fun place(i: Int): Pair<Int, Int> {
+        for ((k, l) in lines.withIndex()) if (i in l[0]..l[1]) return k to (i - l[0])
+        val last = lines.last(); return lines.size - 1 to (last[1] - last[0])
+    }
+
+    override fun onDraw(c: Canvas) {
+        val t = shown
+        paint.color = if (showsHint) hintColor else color
+        val r = dot * 0.4f
+        for ((k, l) in lines.withIndex()) {
+            val top = paddingTop + k * lineH
+            for (i in l[0] until l[1]) {
+                val ch = DotFont.normalize(t[i].toString()).firstOrNull() ?: ' '
+                val g = DotFont.glyph(ch)
+                val x = paddingLeft + (i - l[0]) * charW
+                for (row in 0 until DotFont.H) for (col in 0 until DotFont.W) if (g[row * DotFont.W + col])
+                    c.drawCircle(x + col * dot + dot / 2, top + row * dot + dot / 2, r, paint)
+            }
+        }
+        if (cursor >= 0) {
+            // cursor parpadeante: una columna de puntos justo antes de la letra
+            val on = (android.os.SystemClock.uptimeMillis() / 530) % 2 == 0L
+            if (on) {
+                val (k, col) = place(cursor.coerceIn(0, text.length))
+                paint.color = cursorColor
+                val x = paddingLeft + col * charW - dot / 2
+                val top = paddingTop + k * lineH
+                for (row in -1..DotFont.H) c.drawCircle(x, top + row * dot + dot / 2, r, paint)
+            }
+            postInvalidateDelayed(530)
+        }
+    }
+
+    /** Posición del texto que cae en (x, y). */
+    fun indexAt(x: Float, y: Float): Int {
+        if (showsHint) return 0
+        val k = ((y - paddingTop) / lineH).toInt().coerceIn(0, lines.size - 1)
+        val l = lines[k]
+        val col = Math.round((x - paddingLeft) / charW).coerceIn(0, l[1] - l[0])
+        return l[0] + col
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.action == android.view.MotionEvent.ACTION_UP) { onTapAt?.invoke(indexAt(e.x, e.y)); performClick() }
+        return true
     }
 }

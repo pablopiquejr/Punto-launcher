@@ -1,7 +1,12 @@
-73
-7.68
+74
+7.69
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.69
+- Diario: puedes tocar en medio del texto para editarlo; el cursor (rojo, parpadeando) va donde tocas.
+- Diario: la notificación de la noche se queda fija hasta que el chequeo del día está completo y guardado (cómo te has sentido y las tres cosas). Si guardas a medias, te dice qué falta. Si la quitas sin hacerlo, vuelve en silencio.
+- Diario: si un día no lo haces, a las 9:00 del día siguiente te avisa para hacer el de ayer; al tocar el aviso se abre ese día.
 
 7.68
 - Diario: las caritas van en orden de más triste a más contenta (mal, regular, normal, bien, genial) y son las mismas que en el Glyph.

@@ -60,17 +60,77 @@ class DiaryTest {
         val sun = LocalDate.of(2026, 3, 8)
         val (t1, _) = Diary.reminderText(ctx, sun)!!
         assertEquals("¿Qué tal ha ido hoy?", t1)
+        // a medias: sigue pidiendo lo que falta y recuerda el resumen
         Diary.save(ctx, DiaryEntry(sun, 4, "sol", "", ""))
-        val (t2, _) = Diary.reminderText(ctx, sun)!!
-        assertTrue(t2, t2.contains("tu semana"))
-        // un martes ya apuntado no molesta
-        Diary.save(ctx, DiaryEntry(sun.plusDays(2), 3, "Un buen libro", "", ""))
+        val r = Diary.reminder(ctx, sun, sun)!!
+        assertTrue(r.ongoing)
+        assertTrue(r.body, r.body.contains("Te falta: algo a mejorar, algo que quieres conseguir") && r.body.contains("tu semana"))
+        // completo: el resumen, que ya se puede quitar
+        Diary.save(ctx, DiaryEntry(sun, 4, "sol", "dormir", "leer"))
+        val r2 = Diary.reminder(ctx, sun, sun)!!
+        assertFalse(r2.ongoing)
+        assertTrue(r2.title, r2.title.contains("tu semana"))
+        // un martes completo no molesta
+        Diary.save(ctx, DiaryEntry(sun.plusDays(2), 3, "Un buen libro", "Comer mejor", "Correr"))
         assertNull(Diary.reminderText(ctx, sun.plusDays(2)))
         // fin de año gana a fin de mes
-        Diary.save(ctx, DiaryEntry(LocalDate.of(2026, 12, 31), 3, "", "", ""))
-        assertTrue(Diary.reminderText(ctx, LocalDate.of(2026, 12, 31))!!.second.contains("tu año")) // solo ánimo: pide el resto
-        Diary.save(ctx, DiaryEntry(LocalDate.of(2026, 12, 31), 3, "Familia", "", ""))
+        Diary.save(ctx, DiaryEntry(LocalDate.of(2026, 12, 31), 3, "Familia", "a", "b"))
         assertTrue(Diary.reminderText(ctx, LocalDate.of(2026, 12, 31))!!.first.contains("tu año"))
+    }
+
+    @Test fun laNotificacionSigueHastaCompletarYAvisaPorLaMananaDelDiaAnterior() {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val sh = org.robolectric.Shadows.shadowOf(nm)
+        val today = LocalDate.now(); val yest = today.minusDays(1)
+        Diary.evening(ctx)
+        val n = sh.allNotifications.single()
+        assertTrue((n.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0)
+        assertNotNull(n.deleteIntent)
+        assertEquals(today, Diary.pending(ctx))
+        // guardar a medias no la quita
+        Diary.save(ctx, DiaryEntry(today, 4, "Sol", "", "")); Diary.refresh(ctx)
+        assertEquals(1, sh.allNotifications.size)
+        assertTrue(sh.allNotifications.single().extras.getString("android.text")!!.contains("Te falta"))
+        // completo: desaparece
+        Diary.save(ctx, DiaryEntry(today, 4, "Sol", "Dormir", "Leer")); Diary.refresh(ctx)
+        assertEquals(0, sh.allNotifications.size)
+        assertNull(Diary.pending(ctx))
+        // ayer quedó sin hacer: por la mañana lo recuerda y abre ese día
+        Diary.morning(ctx)
+        val m = sh.allNotifications.single()
+        assertEquals("Te falta el diario de ayer", m.extras.getString("android.title"))
+        assertEquals(yest, Diary.pending(ctx))
+        val open = org.robolectric.Shadows.shadowOf(m.contentIntent).savedIntent
+        assertEquals(yest.toString(), open.getStringExtra(Diary.EXTRA_DATE))
+        // si la quitas sin hacerlo, vuelve
+        nm.cancelAll()
+        DiaryReceiver().onReceive(ctx, android.content.Intent(Diary.ACTION_REPOST))
+        assertEquals(1, sh.allNotifications.size)
+        Diary.save(ctx, DiaryEntry(yest, 3, "a", "b", "c")); Diary.refresh(ctx)
+        assertEquals(0, sh.allNotifications.size)
+    }
+
+    @Test fun tocarEnMedioDelTextoMueveElCursor() {
+        // corte por espacios conservando las posiciones
+        val t = "Hola que tal\nadios"
+        val ls = DotEditView.wrap(t, 6)
+        assertEquals(listOf(listOf(0, 4), listOf(5, 8), listOf(9, 12), listOf(13, 18)), ls.map { it.toList() })
+        val e = Diary.get(ctx, LocalDate.now())
+        assertNull(e)
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val v = find(act.window.decorView) { it is DotEditView } as DotEditView
+        v.text = "Comer con mi abuela"
+        v.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, 1000, v.measuredHeight)
+        val charW = (DotFont.W + 1) * v.dot
+        assertEquals(6, v.indexAt(v.paddingLeft + 6 * charW + 1f, v.paddingTop + 2f))
+        // al tocar, el campo real recibe el cursor en ese sitio
+        val edit = find(act.window.decorView) { it is android.widget.EditText } as android.widget.EditText
+        edit.setText("Comer con mi abuela")
+        v.onTapAt!!(6)
+        assertEquals(6, edit.selectionStart)
+        edit.text.insert(edit.selectionStart, "X")
+        assertEquals("Comer Xcon mi abuela", edit.text.toString())
     }
 
     @Test fun elResumenTraeUnMensaje() {
@@ -101,7 +161,7 @@ class DiaryTest {
         // por la noche pide el resto
         val (t, b) = Diary.reminderText(ctx, today)!!
         assertEquals("Hoy te has sentido bien", t)
-        assertTrue(b, b.startsWith("Añade algo por lo que estar agradecido"))
+        assertTrue(b, b.startsWith("Te falta: algo por lo que estar agradecido"))
         // si ya escribiste algo, conserva el texto al cambiar el ánimo
         Diary.save(ctx, Diary.get(ctx, today)!!.copy(grateful = "Un café al sol"))
         Diary.setMood(ctx, today, 5)
@@ -146,6 +206,9 @@ class DiaryTest {
         File(dir, "60_diario.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         ctrl.pause().stop().destroy()
     }
+
+    private fun find(v: View, ok: (View) -> Boolean): View? = if (ok(v)) v else if (v is android.view.ViewGroup)
+        (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), ok) } else null
 
     private fun find(v: View): ScrollView? = when (v) {
         is ScrollView -> v

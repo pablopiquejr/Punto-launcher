@@ -178,84 +178,162 @@ object Diary {
         return Summary(span, from, to, all(ctx).filter { !it.date.isBefore(from) && !it.date.isAfter(to) })
     }
 
-    // ------------------------------------------------------------------ aviso al final del día
+    // ------------------------------------------------------------------ avisos
     private const val CH = "diario"
-    private const val REQ = 41
+    private const val CH_QUIET = "diario_pendiente"
+    private const val REQ = 41        // aviso de la noche (y id de la notificación)
+    private const val REQ_MORNING = 42 // aviso de la mañana si ayer quedó sin hacer
+    private const val REQ_REPOST = 43
+    const val MORNING = 9 * 60
+    const val EXTRA_DATE = "date"
+    const val ACTION_EVENING = "com.tinta.launcher.diario.NOCHE"
+    const val ACTION_MORNING = "com.tinta.launcher.diario.MANANA"
+    const val ACTION_REPOST = "com.tinta.launcher.diario.VOLVER"
 
-    /** Programa el aviso de hoy (o de mañana si ya pasó la hora). Sin hora elegida, lo quita. */
-    fun schedule(ctx: Context) {
-        val app = ctx.applicationContext
+    /** Fuera de las preferencias normales para no recargar el inicio cada vez que cambia. */
+    private fun state(ctx: Context) = ctx.applicationContext.getSharedPreferences("tinta_diario", 0)
+    /** Día cuyo chequeo está pendiente y tiene la notificación puesta (o null). */
+    fun pending(ctx: Context): LocalDate? = state(ctx).getString("pending", null)?.let { try { LocalDate.parse(it) } catch (_: Exception) { null } }
+    private fun setPending(ctx: Context, d: LocalDate?) { state(ctx).edit().apply { if (d == null) remove("pending") else putString("pending", d.toString()) }.apply() }
+
+    /** El chequeo del día está hecho: ánimo y las tres cosas escritas. */
+    fun complete(e: DiaryEntry?) = e != null && e.mood in 1..5 && e.grateful.isNotBlank() && e.improve.isNotBlank() && e.goal.isNotBlank()
+
+    /** Lo que falta por escribir de un día. */
+    fun missing(e: DiaryEntry?): List<String> = buildList {
+        if (e == null || e.mood !in 1..5) add("cómo te has sentido")
+        if (e == null || e.grateful.isBlank()) add("algo por lo que estar agradecido")
+        if (e == null || e.improve.isBlank()) add("algo a mejorar")
+        if (e == null || e.goal.isBlank()) add("algo que quieres conseguir")
+    }
+
+    private fun alarm(app: Context, req: Int, action: String, minute: Int?) {
         val am = app.getSystemService(AlarmManager::class.java) ?: return
-        val pi = PendingIntent.getBroadcast(app, REQ, Intent(app, DiaryReceiver::class.java),
+        val pi = PendingIntent.getBroadcast(app, req, Intent(app, DiaryReceiver::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         am.cancel(pi)
-        val min = Config(app).diaryTime
-        if (min < 0) return
-        var at = LocalDateTime.now().withHour(min / 60).withMinute(min % 60).withSecond(0).withNano(0)
+        if (minute == null) return
+        var at = LocalDateTime.now().withHour(minute / 60).withMinute(minute % 60).withSecond(0).withNano(0)
         if (!at.isAfter(LocalDateTime.now())) at = at.plusDays(1)
         val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         // no hace falta que sea exacto al minuto: Android lo agrupa con otros avisos y gasta menos batería
         try { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) } catch (_: Exception) { am.set(AlarmManager.RTC_WAKEUP, ms, pi) }
     }
 
-    /** Texto del aviso de hoy: el del día y, si se cierra una semana, mes o año, también su resumen. */
+    /** Programa el aviso de la noche y el de la mañana; sin hora elegida, los quita. Repone la notificación pendiente. */
+    fun schedule(ctx: Context) {
+        val app = ctx.applicationContext
+        val min = Config(app).diaryTime
+        alarm(app, REQ, ACTION_EVENING, min.takeIf { it >= 0 })
+        alarm(app, REQ_MORNING, ACTION_MORNING, MORNING.takeIf { min >= 0 })
+        if (min < 0) { setPending(app, null); cancel(app) } else refresh(app, alert = false)
+    }
+
     /** Apunta solo el ánimo del día (desde el Glyph), sin tocar lo que ya hubiera escrito. */
     fun setMood(ctx: Context, d: LocalDate, mood: Int) {
         if (mood !in 1..5) return
         val e = get(ctx, d)
         save(ctx, e?.copy(mood = mood) ?: DiaryEntry(d, mood, "", "", ""))
+        refresh(ctx, alert = false)
     }
 
-    fun reminderText(ctx: Context, today: LocalDate = LocalDate.now()): Pair<String, String>? {
-        val entry = get(ctx, today)
-        val written = entry != null && (entry.grateful.isNotBlank() || entry.improve.isNotBlank() || entry.goal.isNotBlank())
+    class Reminder(val title: String, val body: String, val ongoing: Boolean)
+
+    /** Qué avisar del día [day] visto desde [today]: lo que falta (fijo hasta hacerlo) o, hecho y al cerrar semana, mes o año, el resumen. */
+    fun reminder(ctx: Context, day: LocalDate, today: LocalDate = LocalDate.now()): Reminder? {
+        val entry = get(ctx, day)
         val closes = when {
-            today.plusDays(1).dayOfYear == 1 -> Span.YEAR
-            today.plusDays(1).dayOfMonth == 1 -> Span.MONTH
-            today.dayOfWeek == DayOfWeek.SUNDAY -> Span.WEEK
+            day.plusDays(1).dayOfYear == 1 -> Span.YEAR
+            day.plusDays(1).dayOfMonth == 1 -> Span.MONTH
+            day.dayOfWeek == DayOfWeek.SUNDAY -> Span.WEEK
             else -> null
         }
         val what = when (closes) { Span.YEAR -> "tu año"; Span.MONTH -> "tu mes"; Span.WEEK -> "tu semana"; null -> null }
-        if (entry != null && !written) {
-            // marcaste el ánimo en el Glyph: falta lo demás
-            return (I18n.tr("Hoy te has sentido") + " " + I18n.tr(moodName(entry.mood)).lowercase()) to
-                (I18n.tr("Añade algo por lo que estar agradecido, algo que podrías haber mejorado y algo que quieres conseguir.") +
-                    (if (what != null) " " + I18n.tr("Apunta tu día y mira el resumen de $what.") else ""))
-        }
-        if (written && what == null) return null // ya lo escribiste hoy: nada que avisar
-        val title = if (written) "Ya tienes el resumen de $what" else "¿Qué tal ha ido hoy?"
-        val body = when {
-            !written && what != null -> "Apunta tu día y mira el resumen de $what."
-            !written -> "Cómo te has sentido, algo por lo que estar agradecido, algo a mejorar y algo que quieres conseguir."
-            else -> summary(ctx, closes!!, today).let { s ->
-                "${s.days} días apuntados · " + I18n.tr("media") + " " + moodName(Math.round(s.average)) +
-                    (if (s.grateful.isNotEmpty()) " · ${s.grateful.size} cosas buenas" else "")
+        val extra = if (what != null) " " + I18n.tr("Apunta tu día y mira el resumen de $what.") else ""
+        val lack = I18n.tr("Te falta") + ": " + missing(entry).joinToString(", ") { I18n.tr(it) } + "."
+        if (!complete(entry)) {
+            if (day != today) { // un día anterior sin terminar
+                val body = if (entry == null) I18n.tr("Cuenta cómo fue: cómo te sentiste, algo por lo que estar agradecido, algo a mejorar y algo que quieres conseguir.")
+                    else lack
+                return Reminder(I18n.tr("Te falta el diario de ayer"), body, true)
+            }
+            return when {
+                entry == null -> Reminder(I18n.tr("¿Qué tal ha ido hoy?"),
+                    I18n.tr("Cómo te has sentido, algo por lo que estar agradecido, algo a mejorar y algo que quieres conseguir.") + extra, true)
+                entry.mood in 1..5 -> Reminder(I18n.tr("Hoy te has sentido") + " " + I18n.tr(moodName(entry.mood)).lowercase(), lack + extra, true)
+                else -> Reminder(I18n.tr("¿Qué tal ha ido hoy?"), lack + extra, true)
             }
         }
-        return I18n.tr(title) to I18n.tr(body)
+        if (what == null || day != today) return null // hecho: nada que avisar
+        val s = summary(ctx, closes!!, day)
+        return Reminder(I18n.tr("Ya tienes el resumen de $what"),
+            I18n.tr("${s.days} días apuntados") + " · " + I18n.tr("media") + " " + I18n.tr(moodName(Math.round(s.average))) +
+                (if (s.grateful.isNotEmpty()) " · " + I18n.tr("${s.grateful.size} cosas buenas") else ""), false)
     }
 
-    fun notify(ctx: Context) {
+    /** Título y texto del aviso de hoy (para pruebas y compatibilidad). */
+    fun reminderText(ctx: Context, today: LocalDate = LocalDate.now()) = reminder(ctx, today, today)?.let { it.title to it.body }
+
+    private fun cancel(app: Context) { app.getSystemService(NotificationManager::class.java)?.cancel(REQ) }
+
+    /** Pone la notificación del día [day]. Si falta algo se queda fija (y vuelve si la quitas) hasta que lo completes. */
+    fun notifyFor(ctx: Context, day: LocalDate, alert: Boolean = true) {
         val app = ctx.applicationContext
-        val (title, body) = reminderText(app) ?: return
+        val r = reminder(app, day)
+        if (r == null) { if (pending(app) == day) { setPending(app, null); cancel(app) }; return }
+        setPending(app, if (r.ongoing) day else null)
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, I18n.tr("Diario de bienestar"), NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(app, REQ, Intent(app, DiaryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // al volver a ponerla (la quitaste, reinicio…) va por un canal silencioso: sigue ahí sin volver a sonar
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_QUIET) == null)
+            nm.createNotificationChannel(NotificationChannel(CH_QUIET, I18n.tr("Diario pendiente"), NotificationManager.IMPORTANCE_LOW))
+        val open = Intent(app, DiaryActivity::class.java).putExtra(EXTRA_DATE, day.toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val pi = PendingIntent.getActivity(app, REQ, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         @Suppress("DEPRECATION")
-        val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(app, CH) else Notification.Builder(app)
-        val n = nb.setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setContentIntent(pi).setAutoCancel(true).build()
-        try { nm.notify(REQ, n) } catch (_: SecurityException) { } // sin permiso de notificaciones
+        val nb = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(app, if (alert) CH else CH_QUIET) else Notification.Builder(app)
+        nb.setSmallIcon(R.drawable.ic_stat).setContentTitle(r.title).setContentText(r.body)
+            .setStyle(Notification.BigTextStyle().bigText(r.body))
+            .setContentIntent(pi).setAutoCancel(!r.ongoing).setOngoing(r.ongoing).setOnlyAlertOnce(!alert)
+        if (r.ongoing) {
+            // en Android 14+ se puede deslizar aunque sea fija: si la quitas sin hacer el chequeo, vuelve (en silencio)
+            nb.setDeleteIntent(PendingIntent.getBroadcast(app, REQ_REPOST,
+                Intent(app, DiaryReceiver::class.java).setAction(ACTION_REPOST), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
+        try { nm.notify(REQ, nb.build()) } catch (_: SecurityException) { } // sin permiso de notificaciones
+    }
+
+    /** Vuelve a mirar el día pendiente: si ya está completo quita la notificación; si no, la actualiza. */
+    fun refresh(ctx: Context, alert: Boolean = false) {
+        val app = ctx.applicationContext
+        val d = pending(app) ?: return
+        if (Config(app).diaryTime < 0 || d.isBefore(LocalDate.now().minusDays(1))) { setPending(app, null); cancel(app); return }
+        if (complete(get(app, d))) { setPending(app, null); cancel(app); return }
+        notifyFor(app, d, alert)
+    }
+
+    /** Aviso de la noche: el chequeo de hoy. */
+    fun evening(ctx: Context) = notifyFor(ctx, LocalDate.now())
+
+    /** Aviso de la mañana: si ayer quedó sin hacer, lo recuerda (si usas el diario). */
+    fun morning(ctx: Context) {
+        val app = ctx.applicationContext
+        val y = LocalDate.now().minusDays(1)
+        val p = pending(app)
+        if (complete(get(app, y))) { if (p == y) refresh(app); return }
+        if (p == y || all(app).isNotEmpty()) notifyFor(app, y, alert = true)
     }
 }
 
-/** Salta a la hora del aviso: avisa (si toca) y deja programado el de mañana. */
+/** Avisos del diario: el de la noche, el de la mañana y el que vuelve si quitas la notificación sin hacer el chequeo. */
 class DiaryReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        Diary.notify(ctx)
-        Diary.schedule(ctx)
+        when (intent.action) {
+            Diary.ACTION_MORNING -> Diary.morning(ctx)
+            Diary.ACTION_REPOST -> Diary.refresh(ctx, alert = false)
+            else -> Diary.evening(ctx)
+        }
+        if (intent.action != Diary.ACTION_REPOST) Diary.schedule(ctx)
     }
 }
