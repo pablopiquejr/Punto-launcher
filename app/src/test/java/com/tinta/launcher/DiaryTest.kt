@@ -23,7 +23,11 @@ import java.time.LocalDate
 class DiaryTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
 
-    @Before fun clean() { File(ctx.filesDir, "diario.txt").delete() }
+    @Before fun clean() {
+        File(ctx.filesDir, "diario.txt").delete()
+        // que la pantalla no intente bajar el modelo de verdad durante las pruebas
+        ctx.getSharedPreferences("tinta_diario", 0).edit().putBoolean("autoModelTried", true).apply()
+    }
     @After fun after() { File(ctx.filesDir, "diario.txt").delete() }
 
     @Test fun guardaYLeeConSaltosYTabuladores() {

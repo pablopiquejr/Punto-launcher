@@ -1,9 +1,7 @@
 package com.tinta.launcher
 
-import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
 import android.os.StatFs
 import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
@@ -15,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -35,7 +35,7 @@ class LocalModelStore(context: Context) {
 
     fun delete() {
         model.delete(); File(dir, "$FILE.tmp").delete()
-        prefs.edit().remove("modelName").apply()
+        prefs.edit().remove("modelName").remove("modelLink").apply()
     }
 
     // ------------------------------------------------------------ importar un archivo del móvil
@@ -93,73 +93,63 @@ class LocalModelStore(context: Context) {
         }
     }
 
-    // ------------------------------------------------------------ descargar desde una URL
+    // ------------------------------------------------------------ descargar desde un enlace
+    /** Enlace del modelo que hay ahora (para volver a bajarlo o enseñarlo). */
+    fun link(): String = prefs.getString("modelLink", null) ?: ""
+    /** Token de Hugging Face guardado (solo hace falta para modelos con licencia, como Gemma). */
+    fun token(): String = prefs.getString("hfToken", null) ?: ""
+    fun setToken(t: String) { prefs.edit().putString("hfToken", t.trim()).apply() }
+
     /**
-     * Empieza a descargar con el gestor de descargas de Android (sigue aunque cierres la app y reanuda si se corta).
-     * [token]: solo si la página del modelo lo pide (p. ej. Hugging Face para Gemma).
+     * Descarga el modelo con solo el enlace: vale la página del modelo en Hugging Face
+     * (se elige el archivo .litertlm adecuado para el móvil) o el enlace directo a un archivo .litertlm.
+     * Solo se descarga el modelo: no se envía nada del diario.
      */
-    fun startDownload(url: String, token: String): Long {
-        val uri = Uri.parse(url.trim())
-        if (uri.scheme != "https") throw IllegalArgumentException("La dirección tiene que empezar por https://")
-        val dm = app.getSystemService(DownloadManager::class.java) ?: throw IllegalStateException("Sin gestor de descargas")
-        cancelDownload()
-        val name = uri.lastPathSegment?.takeIf { it.endsWith(".litertlm", ignoreCase = true) } ?: "modelo.litertlm"
-        val req = DownloadManager.Request(uri)
-            .setTitle(I18n.tr("Modelo del diario"))
-            .setDescription(name)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationInExternalFilesDir(app, Environment.DIRECTORY_DOWNLOADS, "modelo-descarga.litertlm")
-        if (token.isNotBlank()) req.addRequestHeader("Authorization", "Bearer ${token.trim()}")
-        val id = dm.enqueue(req)
-        prefs.edit().putLong("dlId", id).putString("dlName", name).apply()
-        return id
-    }
-
-    class DownloadState(val status: Int, val done: Long, val total: Long, val reason: Int) {
-        val progress get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-        val running get() = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_PAUSED
-        val ok get() = status == DownloadManager.STATUS_SUCCESSFUL
-        val failed get() = status == DownloadManager.STATUS_FAILED
-    }
-
-    /** Estado de la descarga en curso (null si no hay ninguna). */
-    fun download(): DownloadState? {
-        val id = prefs.getLong("dlId", -1L).takeIf { it >= 0 } ?: return null
-        val dm = app.getSystemService(DownloadManager::class.java) ?: return null
-        return try {
-            dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-                if (!c.moveToFirst()) return@use null
-                DownloadState(
-                    c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                    c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                    c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
-                    c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
-                )
-            }
-        } catch (_: Exception) { null }
-    }
-
-    /** Cuando la descarga ha terminado, pasa el archivo al almacenamiento privado y borra la copia descargada. */
-    suspend fun finishDownload(onProgress: (Float) -> Unit): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun download(link: String, token: String = token(), onProgress: (Float) -> Unit): Result<File> = withContext(Dispatchers.IO) {
         try {
-            val f = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "modelo-descarga.litertlm")
-            if (!f.exists()) throw IllegalStateException("No se encuentra el archivo descargado")
-            val name = prefs.getString("dlName", null) ?: FILE
-            val r = save(f.inputStream(), f.length(), name, onProgress)
-            f.delete()
-            prefs.edit().remove("dlId").remove("dlName").apply()
-            Result.success(r)
+            val target = resolve(link.trim(), token)
+            val c = open(target.url, token)
+            if (c.code == 401 || c.code == 403) { c.close(); throw ModelGatedException(target.page) }
+            if (c.code !in 200..299) { c.close(); throw IllegalStateException("La descarga ha fallado (error ${c.code})") }
+            val f = save(c.stream, c.length, target.file, onProgress)
+            prefs.edit().putString("modelLink", link.trim()).apply()
+            Result.success(f)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Result.failure(e)
         }
     }
 
-    fun cancelDownload() {
-        val id = prefs.getLong("dlId", -1L)
-        if (id >= 0) try { app.getSystemService(DownloadManager::class.java)?.remove(id) } catch (_: Exception) { }
-        prefs.edit().remove("dlId").remove("dlName").apply()
-        File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "modelo-descarga.litertlm").delete()
+    class Target(val url: String, val file: String, val page: String)
+
+    /** De un enlace (página o archivo) saca la dirección del archivo .litertlm que hay que bajar. */
+    private fun resolve(link: String, token: String): Target {
+        val l = parseLink(link) ?: throw IllegalArgumentException("El enlace tiene que empezar por https://")
+        if (l.file != null) return Target(l.url, l.file.substringAfterLast('/'), l.page)
+        // página de un modelo: se pregunta a Hugging Face qué archivos tiene
+        val c = open("https://huggingface.co/api/models/${l.repo}?blobs=true", token)
+        if (c.code == 401 || c.code == 403) { c.close(); throw ModelGatedException(l.page) }
+        if (c.code !in 200..299) { c.close(); throw IllegalStateException("No se encuentra el modelo (error ${c.code})") }
+        val json = JSONObject(c.stream.use { it.readBytes().toString(Charsets.UTF_8) })
+        val gated = json.opt("gated").let { it != null && it != false && it.toString() != "false" }
+        val file = pickFile(json.optJSONArray("siblings") ?: JSONArray())
+            ?: throw IllegalStateException("Ese modelo no tiene ningún archivo .litertlm para el móvil")
+        if (gated && token.isBlank()) throw ModelGatedException(l.page)
+        return Target("https://huggingface.co/${l.repo}/resolve/${l.rev}/" + file.split('/').joinToString("/") { Uri.encode(it) },
+            file.substringAfterLast('/'), l.page)
+    }
+
+    private class Conn(val code: Int, val length: Long, val stream: InputStream, val close: () -> Unit)
+
+    private fun open(url: String, token: String): Conn {
+        httpForTests?.let { h -> val (code, len, stream) = h(url, token); return Conn(code, len, stream) {} }
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 20_000; c.readTimeout = 60_000
+        c.instanceFollowRedirects = true // al saltar a otro servidor, Android no reenvía el token
+        if (token.isNotBlank()) c.setRequestProperty("Authorization", "Bearer $token")
+        val code = c.responseCode
+        val stream = if (code in 200..299) c.inputStream else (c.errorStream ?: java.io.ByteArrayInputStream(ByteArray(0)))
+        return Conn(code, c.contentLengthLong, stream) { try { stream.close() } catch (_: Exception) { }; c.disconnect() }
     }
 
     companion object {
@@ -169,6 +159,48 @@ class LocalModelStore(context: Context) {
         /** Margen de espacio libre que se deja al copiar. */
         const val SPARE = 200L * 1024 * 1024
         fun mb(b: Long) = b / (1024 * 1024)
+
+        /** El modelo recomendado (Gemma 3 1B, unos 0,6 GB): se baja solo la primera vez, con WiFi. */
+        const val DEFAULT_LINK = "https://huggingface.co/litert-community/Gemma3-1B-IT"
+
+        /** Solo para pruebas: sustituye a internet (url, token) -> (código, tamaño, contenido). */
+        @JvmStatic var httpForTests: ((String, String) -> Triple<Int, Long, InputStream>)? = null
+
+        class Link(val repo: String, val rev: String, val file: String?, val url: String, val page: String)
+
+        /** Entiende la página de un modelo, un enlace /blob/ o /resolve/ de Hugging Face, o un enlace directo a un .litertlm. */
+        fun parseLink(link: String): Link? {
+            val u = Uri.parse(link.trim())
+            if (u.scheme != "https") return null
+            val host = u.host?.lowercase() ?: return null
+            if (host != "huggingface.co" && host != "hf.co" && host != "www.huggingface.co")
+                return Link("", "", u.lastPathSegment ?: FILE, link.trim(), link.trim())
+            val seg = u.pathSegments
+            if (seg.size < 2) return null
+            val repo = seg[0] + "/" + seg[1]
+            val page = "https://huggingface.co/$repo"
+            if (seg.size >= 5 && (seg[2] == "resolve" || seg[2] == "blob")) {
+                val file = seg.drop(4).joinToString("/")
+                return Link(repo, seg[3], file, "https://huggingface.co/$repo/resolve/${seg[3]}/" + seg.drop(4).joinToString("/") { Uri.encode(it) }, page)
+            }
+            val rev = if (seg.size >= 4 && seg[2] == "tree") seg[3] else "main"
+            return Link(repo, rev, null, page, page)
+        }
+
+        /**
+         * Entre los archivos del modelo, el que va mejor en un móvil: .litertlm, no el de navegador (web),
+         * mejor cuantizado a 4 bits y con contexto de 4096; a igualdad, el más pequeño.
+         */
+        fun pickFile(siblings: JSONArray): String? {
+            data class F(val name: String, val size: Long)
+            val fs = (0 until siblings.length()).mapNotNull { i ->
+                val o = siblings.optJSONObject(i) ?: return@mapNotNull null
+                F(o.optString("rfilename"), o.optLong("size", Long.MAX_VALUE).takeIf { it > 0 } ?: Long.MAX_VALUE)
+            }.filter { it.name.endsWith(".litertlm", ignoreCase = true) && !it.name.lowercase().contains("web") }
+            fun score(f: F): Int { val n = f.name.lowercase()
+                return (if ("int4" in n || "q4" in n) 2 else 0) + (if ("ekv4096" in n) 1 else 0) }
+            return fs.sortedWith(compareByDescending<F> { score(it) }.thenBy { it.size }).firstOrNull()?.name
+        }
     }
 }
 
@@ -181,20 +213,31 @@ object ModelJobs {
     private var job: Job? = null
     /** Progreso (0..1) de la copia en curso, o null si no hay ninguna. */
     @Volatile var progress: Float? = null; private set
-    /** Mensaje del último error (se muestra una vez). */
+    /** Mensaje del último error. */
     @Volatile var error: String? = null
+    /** Si el último intento falló porque el modelo pide aceptar su licencia: su página. */
+    @Volatile var gated: String? = null
+    /** Qué se está haciendo («DESCARGANDO EL MODELO…» o «GUARDANDO EL MODELO…»). */
+    @Volatile var label: String = ""
 
     val busy get() = job?.isActive == true
 
-    fun run(block: suspend ((Float) -> Unit) -> Result<File>) {
+    fun run(what: String = "GUARDANDO EL MODELO…", block: suspend ((Float) -> Unit) -> Result<File>) {
         if (busy) return
-        error = null; progress = 0f
+        error = null; gated = null; progress = 0f; label = what
         job = scope.launch {
             val r = block { progress = it }
             progress = null
-            r.exceptionOrNull()?.let { error = it.message ?: it.javaClass.simpleName }
+            when (val e = r.exceptionOrNull()) {
+                null -> {}
+                is ModelGatedException -> gated = e.page
+                else -> error = e.message ?: e.javaClass.simpleName
+            }
         }
     }
 
     fun cancel() { job?.cancel(); job = null; progress = null }
 }
+
+/** El modelo pide aceptar su licencia en Hugging Face y un token (por ejemplo, Gemma). */
+class ModelGatedException(val page: String) : Exception("Este modelo pide aceptar su licencia en Hugging Face")

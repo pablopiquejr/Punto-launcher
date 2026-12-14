@@ -83,11 +83,16 @@ class LocalLlmService : Service() {
         @JvmStatic var runnerForTests: ((String, String, String, String) -> String)? = null
 
         /** Abre el modelo, escribe la respuesta y lo cierra (los `use` liberan la memoria nativa aunque falle). */
-        fun generate(modelPath: String, cacheDir: String, system: String, notes: String): String {
+        fun generate(modelPath: String, cacheDir: String, system: String, notes: String): String =
+            try { generate(modelPath, cacheDir, system, notes, MAX_TOKENS) }
+            // algunos modelos vienen preparados para otro tamaño de contexto: se usa el suyo
+            catch (e: Exception) { generate(modelPath, cacheDir, system, notes, null) }
+
+        private fun generate(modelPath: String, cacheDir: String, system: String, notes: String, tokens: Int?): String {
             val config = EngineConfig(
                 modelPath = modelPath,
                 backend = Backend.CPU(), // la CPU funciona en todos los móviles; la GPU depende del fabricante
-                maxNumTokens = MAX_TOKENS,
+                maxNumTokens = tokens,
                 cacheDir = cacheDir,
             )
             return Engine(config).use { engine ->

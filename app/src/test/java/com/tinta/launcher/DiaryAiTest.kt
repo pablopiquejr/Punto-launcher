@@ -38,10 +38,11 @@ class DiaryAiTest {
 
     @Before fun clean() {
         File(ctx.filesDir, "diario.txt").delete(); File(ctx.filesDir, "diario_ia.json").delete()
-        prefs.edit().clear().apply(); LocalModelStore(ctx).delete()
+        prefs.edit().clear().putBoolean("autoModelTried", true).apply(); LocalModelStore(ctx).delete()
     }
     @After fun after() {
         GeminiApiSummaryGenerator.transportForTests = null; DiaryAi.generatorForTests = null; LocalLlmService.runnerForTests = null
+        LocalModelStore.httpForTests = null; ModelJobs.cancel(); ModelJobs.error = null; ModelJobs.gated = null
         clean()
     }
 
@@ -161,7 +162,7 @@ class DiaryAiTest {
     @Test fun siElModeloFallaSeVeUnAvisoClaro() {
         val e = AiError(AiError.LOCAL, "OOM")
         assertTrue(DiaryAi.errorText(e).contains("memoria"))
-        assertTrue(DiaryAi.errorText(AiError(AiError.NO_MODEL, "")).contains("importar"))
+        assertTrue(DiaryAi.errorText(AiError(AiError.NO_MODEL, "")).contains("descargar"))
     }
 
     @Test fun importarUnModelo() {
@@ -223,7 +224,7 @@ class DiaryAiTest {
         val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
         val t = texts(act.window.decorView)
         assertTrue(t.toString(), t.contains("PRIVADO") && t.contains("NO DESCARGADO"))
-        assertTrue(t.contains("IMPORTAR ARCHIVO >") && t.contains("DESCARGAR DESDE URL >") && t.contains("IMPORTAR MODELO >"))
+        assertTrue(t.toString(), t.contains("DESCARGAR >") && t.contains("PEGAR ENLACE >") && t.contains("IMPORTAR ARCHIVO >") && t.contains("DESCARGAR MODELO >"))
         shot(act, "62_diario_ia_sin_modelo.png")
     }
 
@@ -240,9 +241,98 @@ class DiaryAiTest {
         val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
         shadowOf(Looper.getMainLooper()).idle()
         val t = texts(act.window.decorView)
-        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL"))
+        assertTrue(t.toString(), t.contains("MODELO LISTO") && t.contains("ESCRITO POR LA IA DEL MOVIL") && t.contains("REGENERAR RESUMEN IA >"))
         assertTrue(t.any { it.startsWith("Esta semana has sabido") })
         assertTrue(asked.contains("Paseo con amigos"))
         shot(act, "63_diario_ia_local.png")
+    }
+
+    // ------------------------------------------------------------ descargar con solo el enlace
+    /** Un «archivo» de [n] bytes sin ocupar memoria. */
+    private fun zeros(n: Long) = object : java.io.InputStream() {
+        var left = n
+        override fun read(): Int = if (left-- > 0) 0 else -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) return -1
+            val k = minOf(len.toLong(), left).toInt(); java.util.Arrays.fill(b, off, off + k, 0); left -= k; return k
+        }
+    }
+    private fun json(t: String) = Triple(200, t.length.toLong(), t.byteInputStream() as java.io.InputStream)
+
+    @Test fun entiendeLosEnlaces() {
+        val page = LocalModelStore.parseLink("https://huggingface.co/litert-community/Gemma3-1B-IT")!!
+        assertEquals("litert-community/Gemma3-1B-IT", page.repo); assertNull(page.file); assertEquals("main", page.rev)
+        val tree = LocalModelStore.parseLink("https://huggingface.co/google/gemma-3n-E2B-it-litert-lm/tree/main")!!
+        assertEquals("google/gemma-3n-E2B-it-litert-lm", tree.repo); assertNull(tree.file)
+        val blob = LocalModelStore.parseLink("https://huggingface.co/a/b/blob/main/carpeta/m odelo.litertlm")!!
+        assertEquals("carpeta/m odelo.litertlm", blob.file)
+        assertEquals("https://huggingface.co/a/b/resolve/main/carpeta/m%20odelo.litertlm", blob.url)
+        assertEquals("https://huggingface.co/a/b", blob.page)
+        assertEquals("x.litertlm", LocalModelStore.parseLink("https://ejemplo.com/modelos/x.litertlm")!!.file)
+        assertNull(LocalModelStore.parseLink("http://huggingface.co/a/b"))
+        assertNull(LocalModelStore.parseLink("hola"))
+    }
+
+    @Test fun eligeElArchivoParaElMovil() {
+        val sib = org.json.JSONArray("""[
+            {"rfilename":"README.md","size":100},
+            {"rfilename":"gemma3-1b-it-int4-web.litertlm","size":500},
+            {"rfilename":"Gemma3-1B-IT_seq128_q8_ekv1280.litertlm","size":1000},
+            {"rfilename":"Gemma3-1B-IT_multi-prefill-seq_q4_ekv1280.litertlm","size":550},
+            {"rfilename":"Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm","size":560},
+            {"rfilename":"gemma3-1b-it-int4.task","size":500}]""")
+        assertEquals("Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm", LocalModelStore.pickFile(sib))
+        assertNull(LocalModelStore.pickFile(org.json.JSONArray("""[{"rfilename":"a.task"}]""")))
+    }
+
+    @Test fun descargaConSoloElEnlaceDeLaPagina() {
+        ShadowStatFs.registerStats(ctx.filesDir, 2_000_000, 2_000_000, 2_000_000)
+        val size = LocalModelStore.MIN_SIZE + 4096
+        LocalModelStore.httpForTests = { url, token ->
+            calls += "$url $token"
+            when {
+                "/api/models/" in url -> json("""{"gated":false,"siblings":[{"rfilename":"m-web.litertlm","size":9},{"rfilename":"gemma3-1b-it-int4.litertlm","size":$size}]}""")
+                url.endsWith("/resolve/main/gemma3-1b-it-int4.litertlm") -> Triple(200, size, zeros(size))
+                else -> Triple(404, 0L, zeros(0))
+            }
+        }
+        val store = LocalModelStore(ctx)
+        val prog = ArrayList<Float>()
+        val r = runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "") { prog += it } }
+        assertTrue(r.exceptionOrNull()?.toString() ?: "", r.isSuccess)
+        assertEquals("gemma3-1b-it-int4.litertlm", store.name())
+        assertEquals(LocalModelStore.DEFAULT_LINK, store.link())
+        assertEquals(size, store.readyModel()!!.length())
+        assertEquals(1f, prog.last())
+        assertEquals(listOf("https://huggingface.co/api/models/litert-community/Gemma3-1B-IT?blobs=true ",
+            "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm "), calls)
+    }
+
+    @Test fun siPideLicenciaLoDiceYConTokenDescarga() {
+        ShadowStatFs.registerStats(ctx.filesDir, 2_000_000, 2_000_000, 2_000_000)
+        val size = LocalModelStore.MIN_SIZE + 10
+        LocalModelStore.httpForTests = { url, token ->
+            when {
+                "/api/models/" in url -> json("""{"gated":"manual","siblings":[{"rfilename":"g.litertlm","size":$size}]}""")
+                token == "hf_bueno" -> Triple(200, size, zeros(size))
+                else -> Triple(401, 0L, zeros(0))
+            }
+        }
+        val store = LocalModelStore(ctx)
+        val e = runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "") {} }.exceptionOrNull()
+        assertEquals("https://huggingface.co/litert-community/Gemma3-1B-IT", (e as ModelGatedException).page)
+        // con un token que no vale (licencia sin aceptar): lo mismo
+        assertTrue(runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "hf_malo") {} }.exceptionOrNull() is ModelGatedException)
+        assertTrue(runBlocking { store.download(LocalModelStore.DEFAULT_LINK, "hf_bueno") {} }.isSuccess)
+        assertNotNull(store.readyModel())
+    }
+
+    @Test fun pantallaPideAceptarLaLicencia() {
+        thisWeek()
+        ModelJobs.gated = "https://huggingface.co/litert-community/Gemma3-1B-IT"
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val t = texts(act.window.decorView)
+        assertTrue(t.toString(), t.contains("ACEPTAR LICENCIA >") && t.contains("PEGAR TOKEN >"))
+        shot(act, "64_diario_ia_licencia.png")
     }
 }

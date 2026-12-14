@@ -1,7 +1,13 @@
-76
-7.71
+77
+7.72
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.72
+- Diario: el modelo de IA del móvil (Gemma 3 1B, unos 600 MB) se descarga solo al abrir el diario con WiFi. Con datos móviles te pregunta antes.
+- Para cambiar de modelo basta con pegar el enlace de su página en Hugging Face: la app elige el archivo adecuado para el móvil y lo descarga. También vale el enlace directo a un .litertlm o importar un archivo.
+- Si el modelo pide aceptar su licencia (Gemma), te lleva a su página y te deja pegar tu token una sola vez.
+- Botón REGENERAR RESUMEN IA para pedir un resumen nuevo.
 
 7.71
 - Diario: la IA del resumen ahora puede funcionar dentro del propio móvil, sin internet. Es el modo por defecto (PRIVADO): nada de lo que escribes sale del teléfono.

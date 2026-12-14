@@ -95,7 +95,7 @@ object DiaryAi {
         AiError.KEY, 403 -> "La clave de Gemini no es válida. Revísala en el apartado RESUMEN CON IA."
         AiError.BUSY -> "Gemini está saturado o has llegado a tu límite de hoy. Prueba más tarde."
         AiError.REFUSED -> "La IA no ha querido hacer este resumen. Mientras, tienes el resumen sencillo."
-        AiError.NO_MODEL -> "Para el resumen privado hace falta importar un modelo."
+        AiError.NO_MODEL -> "Para el resumen privado hace falta descargar el modelo."
         AiError.LOCAL -> "El modelo del móvil no ha podido escribir el resumen (puede que le falte memoria). Mientras, tienes el resumen sencillo."
         else -> "No se pudo conectar con Gemini. Mientras, tienes el resumen sencillo."
     }

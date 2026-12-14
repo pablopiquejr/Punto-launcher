@@ -64,6 +64,7 @@ class DiaryActivity : Activity() {
         spanDay = startDay(span)
         build()
         Diary.schedule(this)
+        autoModel()
         // el aviso necesita permiso de notificaciones (Android 13+): se pide una vez
         if (Build.VERSION.SDK_INT >= 33 && cfg.diaryTime >= 0 && !cfg.diaryAsked &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -232,7 +233,8 @@ class DiaryActivity : Activity() {
     private fun importModel(uri: Uri) {
         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
         val store = DiaryAi.store(applicationContext)
-        ModelJobs.run { store.import(uri, it) }
+        ModelJobs.run("GUARDANDO EL MODELO…") { store.import(uri, it) }
+        wasBusy = true
         refreshAi()
     }
 
@@ -248,7 +250,7 @@ class DiaryActivity : Activity() {
     /** Vuelve a pintar solo el apartado de la IA (sin tocar los campos que estás escribiendo). */
     private fun refreshAi() {
         val b = aiBox ?: return
-        val busy = ModelJobs.busy || DiaryAi.store(this).download()?.running == true
+        val busy = ModelJobs.busy
         // al terminar una copia, el resumen de arriba también cambia
         if (wasBusy && !busy) { wasBusy = false; build(); return }
         b.removeAllViews(); fillAi()
@@ -295,82 +297,106 @@ class DiaryActivity : Activity() {
         }
     }
 
+    /** WiFi u otra red sin límite de datos (el modelo ocupa cientos de MB). */
+    private fun unmetered(): Boolean = try {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        cm?.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    } catch (_: Exception) { false }
+
+    /** Con WiFi descarga sin más; con datos móviles pregunta antes (el modelo ocupa cientos de MB). */
+    private fun withData(then: () -> Unit) {
+        if (unmetered()) { then(); return }
+        Dialogs.builder(this, pal.isLight).setTitle("Estás con datos móviles")
+            .setMessage("El modelo ocupa unos 600 MB. ¿Lo descargo ahora con tus datos o espero a que tengas WiFi?")
+            .setPositiveButton("Descargar con datos") { _, _ -> then() }
+            .setNegativeButton("Esperar al WiFi", null).show()
+    }
+
+    private fun startDownload(link: String) {
+        val store = DiaryAi.store(applicationContext)
+        ModelJobs.run("DESCARGANDO EL MODELO…") { store.download(link, store.token(), it) }
+        wasBusy = true
+        refreshAi()
+    }
+
+    /**
+     * La primera vez, con WiFi, el modelo recomendado se baja solo (no hace falta hacer nada).
+     * Si el modelo pide aceptar su licencia, se explica cómo una sola vez.
+     */
+    private fun autoModel() {
+        val store = DiaryAi.store(this)
+        val p = getSharedPreferences("tinta_diario", 0)
+        if (DiaryAi.mode(this) != DiaryAi.Mode.LOCAL || store.readyModel() != null || ModelJobs.busy) return
+        if (p.getBoolean("autoModelTried", false)) return
+        if (unmetered()) {
+            p.edit().putBoolean("autoModelTried", true).apply()
+            startDownload(LocalModelStore.DEFAULT_LINK)
+        } else if (!p.getBoolean("autoModelAskedData", false)) {
+            // con datos se pregunta una sola vez; si prefieres esperar, se baja solo al tener WiFi
+            p.edit().putBoolean("autoModelAskedData", true).apply()
+            withData { p.edit().putBoolean("autoModelTried", true).apply(); startDownload(LocalModelStore.DEFAULT_LINK) }
+        }
+    }
+
     private fun localModel() {
         val store = DiaryAi.store(this)
         aiAdd(para("El modelo funciona dentro del móvil, sin internet: nada de lo que escribes sale del teléfono.", 1.8f, pal.dim, 8f))
-        val dl = store.download()
-        val copying = ModelJobs.progress
+        val prog = ModelJobs.progress
+        val ready = store.readyModel()
         when {
-            copying != null -> {
+            prog != null -> {
                 wasBusy = true
-                aiAdd(para(I18n.tr("GUARDANDO EL MODELO…") + " ${(copying * 100).toInt()}%", 2.4f, pal.fg, 12f, raw = true))
-                aiAdd(bar(copying))
+                aiAdd(para(I18n.tr(ModelJobs.label) + " ${(prog * 100).toInt()}%", 2.4f, pal.fg, 12f, raw = true))
+                aiAdd(bar(prog))
                 aiLink("CANCELAR", pal.dim) { ModelJobs.cancel(); refreshAi() }
                 poll()
             }
-            dl != null && dl.running -> {
-                wasBusy = true
-                val mb = if (dl.total > 0) " · ${LocalModelStore.mb(dl.done)} / ${LocalModelStore.mb(dl.total)} MB" else ""
-                aiAdd(para(I18n.tr("DESCARGANDO EL MODELO…") + " ${(dl.progress * 100).toInt()}%" + mb, 2.4f, pal.fg, 12f, raw = true))
-                aiAdd(bar(dl.progress))
-                aiLink("CANCELAR", pal.dim) { store.cancelDownload(); refreshAi() }
-                poll()
-            }
-            dl != null && dl.ok -> {
-                // descargado: se pasa al almacenamiento privado
-                wasBusy = true
-                val app = DiaryAi.store(applicationContext)
-                ModelJobs.run { app.finishDownload(it) }
-                aiAdd(para("GUARDANDO EL MODELO…", 2.4f, pal.fg, 12f))
-                poll()
+            ready != null -> {
+                aiAdd(para("MODELO LISTO", 2.6f, pal.accent, 12f))
+                aiAdd(para(store.name() + " · " + LocalModelStore.mb(ready.length()) + " MB", 1.6f, pal.fg, 6f, raw = true))
+                aiLink("CAMBIAR MODELO >", pal.accent) { modelSource() }
+                aiLink("BORRAR MODELO", pal.dim) { confirmDelete() }
             }
             else -> {
-                if (dl != null && dl.failed) {
-                    ModelJobs.error = I18n.tr("La descarga ha fallado") + " (${dl.reason}). " +
-                        I18n.tr("Revisa la dirección. Si es un modelo Gemma de Hugging Face, acepta antes su licencia y pon tu token.")
-                    store.cancelDownload()
-                }
-                val ready = store.readyModel()
-                if (ready != null) {
-                    aiAdd(para("MODELO LISTO", 2.6f, pal.accent, 12f))
-                    aiAdd(para(store.name() + " · " + LocalModelStore.mb(ready.length()) + " MB", 1.6f, pal.fg, 6f, raw = true))
-                    aiLink("CAMBIAR MODELO >", pal.accent) { modelSource() }
-                    aiLink("BORRAR MODELO", pal.dim) { confirmDelete() }
-                } else {
-                    aiAdd(para("NO DESCARGADO", 2.6f, pal.accent, 12f))
-                    aiAdd(para("Hace falta un modelo .litertlm (de 0,5 a 3 GB), por ejemplo Gemma 3 1B de litert-community en Hugging Face. Se guarda una vez y ya funciona sin internet.",
-                        1.6f, pal.dim, 6f))
-                    aiLink("IMPORTAR ARCHIVO >", pal.accent) { pickModel() }
-                    aiLink("DESCARGAR DESDE URL >", pal.accent) { askUrl() }
-                }
+                aiAdd(para("NO DESCARGADO", 2.6f, pal.accent, 12f))
+                if (ModelJobs.gated == null) aiAdd(para(if (unmetered())
+                    "Pulsa DESCARGAR y se baja solo el modelo recomendado (Gemma 3 1B, unos 600 MB). También puedes pegar el enlace de otro."
+                    else "El modelo recomendado (Gemma 3 1B, unos 600 MB) se baja solo cuando tengas WiFi. También puedes descargarlo ahora con datos (te lo pregunta antes) o pegar el enlace de otro.",
+                    1.6f, pal.dim, 6f))
+                aiLink("DESCARGAR >", pal.accent) { withData { startDownload(LocalModelStore.DEFAULT_LINK) } }
+                aiLink("PEGAR ENLACE >", pal.accent) { askUrl() }
+                aiLink("IMPORTAR ARCHIVO >", pal.dim) { pickModel() }
             }
         }
-        ModelJobs.error?.let { aiAdd(para(it, 1.6f, pal.accent, 10f, raw = true)) }
+        ModelJobs.gated?.let { page ->
+            aiAdd(para("Este modelo pide aceptar su licencia una vez: abre su página, entra con tu cuenta de Hugging Face y pulsa aceptar. Luego crea un token de lectura (Settings > Access Tokens) y pégalo aquí. Después se descarga solo.",
+                1.6f, pal.accent, 12f))
+            aiLink("ACEPTAR LICENCIA >", pal.accent) {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) } catch (_: Exception) { }
+            }
+            aiLink("PEGAR TOKEN >", pal.accent) { askToken(page) }
+        }
+        if (prog == null) ModelJobs.error?.let { aiAdd(para(it, 1.6f, pal.accent, 10f, raw = true)) }
     }
 
     private fun chooseMode(m: DiaryAi.Mode) {
         if (m == DiaryAi.Mode.CLOUD) { askGemini(); return }
         DiaryAi.setMode(this, m); aiErrors.clear(); build()
-        if (m == DiaryAi.Mode.LOCAL && DiaryAi.store(this).readyModel() == null && !ModelJobs.busy && DiaryAi.store(this).download() == null) {
-            Dialogs.builder(this, pal.isLight).setTitle("No hay modelo en el móvil")
-                .setMessage("Para el resumen privado hace falta un modelo .litertlm. Puedes importarlo desde un archivo del móvil o descargarlo. Mientras, ves el resumen sencillo.")
-                .setPositiveButton("Importar archivo") { _, _ -> pickModel() }
-                .setNeutralButton("Descargar") { _, _ -> askUrl() }
-                .setNegativeButton("Luego", null).show()
-        }
+        if (m == DiaryAi.Mode.LOCAL && DiaryAi.store(this).readyModel() == null && !ModelJobs.busy) withData { startDownload(LocalModelStore.DEFAULT_LINK) }
     }
 
-    /** Importar otro archivo o descargar otro modelo. */
+    /** Cambiar el modelo: pegar otro enlace, importar un archivo o volver al recomendado. */
     private fun modelSource() {
         Dialogs.builder(this, pal.isLight).setTitle("Cambiar modelo")
-            .setPositiveButton("Importar archivo") { _, _ -> pickModel() }
-            .setNeutralButton("Descargar") { _, _ -> askUrl() }
+            .setItems(arrayOf("Pegar enlace", "Importar archivo", "Usar el recomendado (Gemma 3 1B)")) { _, w ->
+                when (w) { 0 -> askUrl(); 1 -> pickModel(); else -> withData { startDownload(LocalModelStore.DEFAULT_LINK) } }
+            }
             .setNegativeButton("Cancelar", null).show()
     }
 
     private fun confirmDelete() {
         Dialogs.builder(this, pal.isLight).setTitle("Borrar modelo")
-            .setMessage("Se libera el espacio. Para volver a tener el resumen privado tendrás que importarlo otra vez.")
+            .setMessage("Se libera el espacio. Para volver a tener el resumen privado tendrás que descargarlo otra vez.")
             .setPositiveButton("Borrar") { _, _ -> DiaryAi.store(this).delete(); ModelJobs.error = null; build() }
             .setNegativeButton("Cancelar", null).show()
     }
@@ -386,18 +412,32 @@ class DiaryActivity : Activity() {
         vs.forEach { addView(it) }
     }
 
+    /** Solo con el enlace: la página del modelo en Hugging Face o el enlace a un archivo .litertlm. */
     private fun askUrl() {
-        val url = edit("", "https://…/modelo.litertlm", false)
-        val token = edit("", I18n.tr("Token (solo si lo pide)"), true)
-        Dialogs.builder(this, pal.isLight).setTitle("Descargar modelo")
-            .setMessage("Pega la dirección de un modelo .litertlm (por ejemplo, de huggingface.co/litert-community). Si es un modelo Gemma, antes acepta su licencia en Hugging Face y pega tu token de lectura. Solo se descarga el modelo: tu diario no se envía.")
+        val store = DiaryAi.store(this)
+        val url = edit("", "https://huggingface.co/…", false)
+        val token = edit(store.token(), I18n.tr("Token (solo si lo pide)"), true)
+        Dialogs.builder(this, pal.isLight).setTitle("Pegar enlace del modelo")
+            .setMessage("Pega el enlace de la página del modelo en Hugging Face (o de un archivo .litertlm). La app elige el archivo para el móvil y lo descarga. El token solo hace falta si el modelo pide aceptar una licencia. Tu diario no se envía.")
             .setView(column(url, token))
             .setPositiveButton("Descargar") { _, _ ->
-                try {
-                    ModelJobs.error = null
-                    DiaryAi.store(this).startDownload(url.text.toString(), token.text.toString())
-                } catch (e: Exception) { ModelJobs.error = e.message }
-                refreshAi()
+                val l = url.text.toString().trim()
+                store.setToken(token.text.toString())
+                if (LocalModelStore.parseLink(l) == null) { ModelJobs.error = I18n.tr("El enlace tiene que empezar por https://"); refreshAi() }
+                else withData { startDownload(l) }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun askToken(page: String) {
+        val store = DiaryAi.store(this)
+        val token = edit(store.token(), "hf_…", true)
+        Dialogs.builder(this, pal.isLight).setTitle("Token de Hugging Face")
+            .setMessage("Pega tu token de lectura. Solo se usa para descargar el modelo y se guarda en este móvil.")
+            .setView(column(token))
+            .setPositiveButton("Descargar") { _, _ ->
+                store.setToken(token.text.toString())
+                withData { startDownload(if (store.link().isNotBlank()) store.link() else page) }
             }
             .setNegativeButton("Cancelar", null).show()
     }
@@ -426,9 +466,10 @@ class DiaryActivity : Activity() {
         if (!DiaryAi.ready(this)) {
             box.addView(para(simple, 2f, pal.fg, 16f, raw = true), LinearLayout.LayoutParams(-1, -2))
             if (mode == DiaryAi.Mode.LOCAL && !ModelJobs.busy) {
-                box.addView(para("Para el resumen privado con IA hace falta importar un modelo.", 1.6f, pal.dim, 10f), LinearLayout.LayoutParams(-1, -2))
+                box.addView(para("Para el resumen privado con IA hace falta descargar el modelo (una sola vez).", 1.6f, pal.dim, 10f), LinearLayout.LayoutParams(-1, -2))
                 box.addView(dots(1.8f, pal.accent).apply {
-                    text = "IMPORTAR MODELO >"; setPadding(0, px(10f), 0, px(4f)); setOnClickListener { pickModel() }
+                    text = "DESCARGAR MODELO >"; setPadding(0, px(10f), 0, px(4f))
+                    setOnClickListener { withData { startDownload(LocalModelStore.DEFAULT_LINK) } }
                 })
             }
             return
@@ -441,8 +482,8 @@ class DiaryActivity : Activity() {
         if (done != null) {
             box.addView(para(if (local) "ESCRITO POR LA IA DEL MOVIL" else "ESCRITO POR GEMINI", 1.5f, pal.dim, 16f), LinearLayout.LayoutParams(-1, -2))
             box.addView(para(done, 2f, pal.fg, 8f, raw = true), LinearLayout.LayoutParams(-1, -2))
-            box.addView(dots(1.8f, pal.dim).apply {
-                text = "OTRA VERSION >"; setPadding(0, px(10f), 0, px(4f))
+            box.addView(dots(2f, pal.dim).apply {
+                text = "REGENERAR RESUMEN IA >"; color = pal.accent; setPadding(0, px(12f), 0, px(4f))
                 setOnClickListener { DiaryAi.store(this@DiaryActivity, sig, ""); build() }
             })
             return
