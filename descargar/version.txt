@@ -1,7 +1,10 @@
-85
-7.80
+86
+7.81
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.81
+- Diario: mantén pulsado un campo para pegar lo que copiaste (de WhatsApp, por ejemplo), copiar o borrar todo.
 
 7.80
 - Diario: flechas < > junto a la fecha para ir al día anterior o al siguiente.

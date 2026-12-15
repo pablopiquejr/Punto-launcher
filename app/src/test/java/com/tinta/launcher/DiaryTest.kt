@@ -279,6 +279,26 @@ class DiaryTest {
         }
     }
 
+    @Test fun mantenerPulsadoPegaLoCopiado() {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("w", "Comida con mis padres 😊"))
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val shown = find(act.window.decorView) { it is DotEditView } as DotEditView
+        shown.performLongClick(); looper.idle()
+        val d = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val list = d.listView
+        assertEquals("Pegar", list.adapter.getItem(0).toString())
+        list.performItemClick(list.adapter.getView(0, null, list), 0, 0); looper.idle()
+        val edit = find(act.window.decorView) { it is android.widget.EditText } as android.widget.EditText
+        assertEquals("Comida con mis padres 😊", edit.text.toString())
+        assertEquals("Comida con mis padres 😊", shown.text)
+        // y ya con texto, también copiar y borrar
+        shown.performLongClick(); looper.idle()
+        val l2 = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        assertEquals(listOf("Pegar", "Copiar", "Borrar todo"), (0 until l2.adapter.count).map { l2.adapter.getItem(it).toString() })
+    }
+
     private fun find(v: View, ok: (View) -> Boolean): View? = if (ok(v)) v else if (v is android.view.ViewGroup)
         (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), ok) } else null
 

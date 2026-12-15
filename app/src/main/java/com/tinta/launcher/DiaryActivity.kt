@@ -651,12 +651,36 @@ class DiaryActivity : Activity() {
             getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(edit, 0)
             render()
         }
+        shown.onLongPressAt = { i -> editMenu(edit, i) }
         render()
         if (value.isBlank() && firstEmpty == null) firstEmpty = edit
         frame.addView(edit, android.widget.FrameLayout.LayoutParams(-1, -1))
         frame.addView(shown, android.widget.FrameLayout.LayoutParams(-1, -2))
         frame.addView(line, android.widget.FrameLayout.LayoutParams(-1, px(1.5f), Gravity.BOTTOM))
         return frame
+    }
+
+    /** Al mantener pulsado un campo: pegar lo copiado (de WhatsApp, por ejemplo), copiar o borrar. */
+    private fun editMenu(edit: EditText, at: Int) {
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        val clip = try { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() } catch (_: Exception) { null }
+            ?.takeIf { it.isNotBlank() }
+        val has = edit.text.isNotEmpty()
+        val opts = ArrayList<Pair<String, () -> Unit>>()
+        if (clip != null) opts += "Pegar" to {
+            val pos = (if (edit.hasFocus()) edit.selectionStart else at).coerceIn(0, edit.text.length)
+            edit.text.insert(pos, clip.trim())
+            edit.requestFocus(); edit.setSelection((pos + clip.trim().length).coerceAtMost(edit.text.length))
+        }
+        if (has) opts += "Copiar" to {
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Punto", edit.text.toString()))
+            Toast.makeText(this, I18n.tr("Copiado"), Toast.LENGTH_SHORT).show()
+        }
+        if (has) opts += "Borrar todo" to { edit.setText("") }
+        if (opts.isEmpty()) { Toast.makeText(this, I18n.tr("No hay nada copiado para pegar"), Toast.LENGTH_SHORT).show(); return }
+        Dialogs.builder(this, pal.isLight)
+            .setItems(opts.map { it.first }.toTypedArray<CharSequence>()) { d, w -> d.dismiss(); opts[w].second() }
+            .show()
     }
 
     private fun save() {
@@ -930,9 +954,34 @@ class DotEditView(ctx: Context) : View(ctx) {
         return l[0] + col
     }
 
+    /** Mantener pulsado: pegar, copiar… (el texto de verdad está debajo, invisible, y no recibe el toque). */
+    var onLongPressAt: ((Int) -> Unit)? = null
+    private var downX = 0f; private var downY = 0f; private var longDone = false
+    private val longPress = Runnable {
+        longDone = true
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        onLongPressAt?.invoke(indexAt(downX, downY))
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (e.action == android.view.MotionEvent.ACTION_UP) { onTapAt?.invoke(indexAt(e.x, e.y)); performClick() }
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y; longDone = false
+                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) > slop) removeCallbacks(longPress)
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                if (!longDone) { onTapAt?.invoke(indexAt(e.x, e.y)); performClick() }
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
         return true
     }
+
+    override fun performLongClick(): Boolean { onLongPressAt?.invoke(text.length); return true }
 }
