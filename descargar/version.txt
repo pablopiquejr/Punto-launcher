@@ -1,7 +1,13 @@
-84
-7.79
+85
+7.80
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.80
+- Diario: flechas < > junto a la fecha para ir al día anterior o al siguiente.
+- Toca un día en la gráfica de ánimo para escribirlo o cambiarlo (en el año, toca un mes para verlo).
+- Si ayer quedó sin escribir, aparece «¿TE FALTA AYER? ESCRIBIR …».
+- Al cambiar de día no se pierde lo escrito: con el ánimo puesto se guarda solo; sin él, queda como borrador.
 
 7.79
 - Al escribir en el diario se ven las mayúsculas y las minúsculas.

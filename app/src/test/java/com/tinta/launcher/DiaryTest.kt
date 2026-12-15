@@ -232,6 +232,53 @@ class DiaryTest {
         ctrl.pause().stop().destroy()
     }
 
+    @Test fun cambiarDeDiaConFlechasYConLaGrafica() {
+        val today = LocalDate.now()
+        Diary.save(ctx, DiaryEntry(today, 4, "Hoy", "", ""))
+        val act = Robolectric.buildActivity(DiaryActivity::class.java).setup().get()
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun texts(): List<String> { val out = ArrayList<String>(); fun walk(v: View) { if (v is DotTextView) out += v.text
+            if (v is DotParagraph) out += v.text; if (v is android.view.ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
+            walk(act.window.decorView); return out }
+        fun dot(t: String) = find(act.window.decorView) { it is DotTextView && it.text == t } as DotTextView
+        // ayer está sin escribir: un atajo claro
+        assertTrue(texts().toString(), texts().any { it.startsWith("¿TE FALTA AYER?") })
+        // flecha < : ayer
+        dot("<").performClick(); looper.idle()
+        assertTrue(texts().toString(), texts().any { it.startsWith("AYER ·") })
+        assertFalse(texts().any { it.startsWith("¿TE FALTA AYER?") })
+        // escribes algo sin ánimo, vas a hoy y vuelves: sigue ahí
+        val edit = find(act.window.decorView) { it is android.widget.EditText } as android.widget.EditText
+        edit.setText("Paseo largo"); looper.idle()
+        dot(">").performClick(); looper.idle()
+        assertTrue(texts().any { it.startsWith("HOY ·") })
+        dot("<").performClick(); looper.idle()
+        assertEquals("Paseo largo", (find(act.window.decorView) { it is android.widget.EditText } as android.widget.EditText).text.toString())
+        // con el ánimo puesto, al cambiar de día se guarda solo
+        (find(act.window.decorView) { it is MoodFace } as View).performClick(); looper.idle()
+        dot("VOLVER A HOY >").performClick(); looper.idle()
+        assertEquals("Paseo largo", Diary.get(ctx, today.minusDays(1))?.grateful)
+        // tocar una columna de la gráfica abre ese día
+        val chart = find(act.window.decorView) { it is MoodChart } as MoodChart
+        chart.measure(View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+        chart.layout(0, 0, 700, 200)
+        val monday = today.with(java.time.DayOfWeek.MONDAY)
+        val mon = listOf("ENE","FEB","MAR","ABR","MAY","JUN","JUL","AGO","SEP","OCT","NOV","DIC")
+        fun header() = texts().first { it.matches(Regex("(HOY · |AYER · )?[A-Z]+ \\d+ [A-Z]+")) }
+        chart.onTouchEvent(android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_UP, 50f, 100f, 0)); looper.idle()
+        assertTrue(header(), header().endsWith(" ${monday.dayOfMonth} ${mon[monday.monthValue - 1]}"))
+        // los días que aún no han llegado no se pueden tocar
+        if (today.dayOfWeek != java.time.DayOfWeek.SUNDAY) {
+            val h = header()
+            (find(act.window.decorView) { it is MoodChart } as MoodChart).let { c ->
+                c.measure(View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY))
+                c.layout(0, 0, 700, 200)
+                c.onTouchEvent(android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_UP, 690f, 100f, 0)) }
+            looper.idle()
+            assertEquals(h, header())
+        }
+    }
+
     private fun find(v: View, ok: (View) -> Boolean): View? = if (ok(v)) v else if (v is android.view.ViewGroup)
         (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it), ok) } else null
 

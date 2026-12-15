@@ -81,10 +81,35 @@ class DiaryActivity : Activity() {
         }
     }
 
+    /** Lo que escribiste en otro día sin elegir aún el ánimo (no se pierde al cambiar de día). */
+    private val drafts = HashMap<LocalDate, DiaryEntry>()
+
     private fun load(d: LocalDate) {
         editing = d
-        val e = Diary.get(this, d)
+        val e = drafts[d] ?: Diary.get(this, d)
         mood = e?.mood ?: 0; grateful = e?.grateful ?: ""; improve = e?.improve ?: ""; goal = e?.goal ?: ""
+    }
+
+    /**
+     * Ir a otro día. Lo que habías cambiado no se pierde: si ya elegiste el ánimo se guarda solo;
+     * si no, se queda como borrador hasta que vuelvas a ese día.
+     */
+    private fun goTo(d: LocalDate) {
+        val day = minOf(d, LocalDate.now())
+        if (day == editing) { scroll?.post { scroll?.smoothScrollTo(0, 0) }; return }
+        val cur = DiaryEntry(editing, mood, grateful.trim(), improve.trim(), goal.trim())
+        val stored = Diary.get(this, editing)
+        val blank = cur.mood == 0 && cur.grateful.isEmpty() && cur.improve.isEmpty() && cur.goal.isEmpty()
+        when {
+            cur == stored || (stored == null && blank) -> drafts.remove(editing)
+            cur.mood > 0 -> {
+                Diary.save(this, cur); Diary.refresh(this); DiarySummaries.onDayDone(this, cur.date); drafts.remove(editing)
+                Toast.makeText(this, I18n.tr("Guardado") + ": " + shortDay(cur.date), Toast.LENGTH_SHORT).show()
+            }
+            else -> drafts[editing] = cur
+        }
+        load(day); build()
+        scroll?.post { scroll?.smoothScrollTo(0, 0) }
     }
 
     private fun build() {
@@ -134,11 +159,28 @@ class DiaryActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2))
         val today = LocalDate.now()
         val whenTxt = when (editing) { today -> "HOY"; today.minusDays(1) -> "AYER"; else -> "" }
-        box.addView(dots(2.2f, pal.dim).apply {
-            raw = true
+        // el día que escribes, con flechas para ir al anterior o al siguiente
+        val dayNav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(4f), 0, 0) }
+        dayNav.addView(dots(3f, pal.accent).apply { text = "<"; setPadding(0, px(12f), px(18f), px(12f))
+            contentDescription = I18n.tr("Día anterior"); setOnClickListener { goTo(editing.minusDays(1)) } })
+        dayNav.addView(dots(2.4f, if (editing == today) pal.fg else pal.accent).apply {
+            raw = true; align = 1
             text = (if (whenTxt.isNotEmpty()) I18n.tr(whenTxt) + " · " else "") + dayName(editing)
-            setPadding(0, px(10f), 0, 0)
-        }, LinearLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val canNext = editing < today
+        dayNav.addView(dots(3f, if (canNext) pal.accent else pal.ghost).apply { text = ">"; setPadding(px(18f), px(12f), 0, px(12f))
+            contentDescription = I18n.tr("Día siguiente"); setOnClickListener { if (canNext) goTo(editing.plusDays(1)) } })
+        box.addView(dayNav, LinearLayout.LayoutParams(-1, -2))
+        if (editing != today) box.addView(para(I18n.tr("Estás escribiendo") + " " + (if (whenTxt.isNotEmpty()) I18n.tr(whenTxt).lowercase() + ", " else "") +
+            dayName(editing).lowercase() + ". " + I18n.tr("Toca > para avanzar o VOLVER A HOY."), 1.6f, pal.dim, 2f, raw = true), LinearLayout.LayoutParams(-1, -2))
+        // ¿se te pasó ayer? un atajo claro
+        val yesterday = today.minusDays(1)
+        if (editing == today && Diary.get(this, yesterday) == null && drafts[yesterday] == null)
+            box.addView(dots(2.2f, pal.accent).apply {
+                raw = true; fitWidth = true; setPadding(0, px(8f), 0, px(4f))
+                text = I18n.tr("¿TE FALTA AYER?") + " " + I18n.tr("ESCRIBIR") + " " + shortDay(yesterday) + " >"
+                setOnClickListener { goTo(yesterday) }
+            }, LinearLayout.LayoutParams(-1, -2))
 
         // ---- el día
         label("¿COMO TE HAS SENTIDO?")
@@ -158,7 +200,7 @@ class DiaryActivity : Activity() {
         box.addView(field(goal) { goal = it }, LinearLayout.LayoutParams(-1, -2))
         box.addView(View(this), LinearLayout.LayoutParams(-1, px(10f)))
         button(if (Diary.get(this, editing) == null) "GUARDAR EL DIA >" else "GUARDAR CAMBIOS >", accent = true) { save() }
-        if (editing != today) button("VOLVER A HOY >") { load(today); build() }
+        if (editing != today) button("VOLVER A HOY >") { goTo(today) }
 
         // ---- resumen
         section("RESUMEN")
@@ -179,7 +221,7 @@ class DiaryActivity : Activity() {
             for (e in past) {
                 val r = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(0, px(10f), 0, px(10f))
-                    setOnClickListener { load(e.date); build(); scroll?.post { scroll?.smoothScrollTo(0, 0) } }
+                    setOnClickListener { goTo(e.date) }
                 }
                 r.addView(dots(2.2f, pal.fg).apply { raw = true; text = shortDay(e.date) + " · " + I18n.tr(Diary.moodName(e.mood)) },
                     LinearLayout.LayoutParams(-1, -2))
@@ -656,7 +698,21 @@ class DiaryActivity : Activity() {
             setOnClickListener { if (canNext) { spanDay = Diary.shift(span, spanDay, 1); build() } } })
         box.addView(nav, LinearLayout.LayoutParams(-1, -2))
 
-        box.addView(MoodChart(this, s.bars(), pal), LinearLayout.LayoutParams(-1, px(118f)).apply { topMargin = px(6f) })
+        // toca una columna: ese día se abre arriba para escribirlo o cambiarlo (en el año, abre ese mes)
+        val today = LocalDate.now()
+        val chart = if (span == Diary.Span.YEAR) MoodChart(this, s.bars(), pal,
+                selected = if (editing.year == s.from.year) editing.monthValue - 1 else -1) { i ->
+                val m = s.from.withMonth(i + 1)
+                if (m <= today) { span = Diary.Span.MONTH; spanDay = m; build() }
+            }
+            else MoodChart(this, s.bars(), pal, selected = if (editing in s.from..s.to) (editing.toEpochDay() - s.from.toEpochDay()).toInt() else -1,
+                future = if (s.to > today) (today.toEpochDay() - s.from.toEpochDay()).toInt() + 1 else Int.MAX_VALUE) { i ->
+                val d = s.from.plusDays(i.toLong())
+                if (d <= today) goTo(d)
+            }
+        box.addView(chart, LinearLayout.LayoutParams(-1, px(118f)).apply { topMargin = px(6f) })
+        box.addView(para(if (span == Diary.Span.YEAR) "Toca un mes para verlo" else "Toca un día para escribirlo o cambiarlo", 1.5f, pal.dim, 4f),
+            LinearLayout.LayoutParams(-1, -2))
         if (s.days == 0) {
             box.addView(para(Diary.message(s, null), 2f, pal.dim, 14f, raw = true), LinearLayout.LayoutParams(-1, -2))
             return
@@ -711,8 +767,31 @@ class MoodFace(ctx: Context, private val mood: Int, private val pal: Palette, pr
 }
 
 /** Gráfica de puntos del ánimo: una columna por día (o por mes en el año), de 0 a 5 puntos de alto. */
-class MoodChart(ctx: Context, private val bars: List<Pair<String, Float>>, private val pal: Palette) : View(ctx) {
+class MoodChart(
+    ctx: Context, private val bars: List<Pair<String, Float>>, private val pal: Palette,
+    /** Columna del día que estás escribiendo (se marca), o -1. */
+    private val selected: Int = -1,
+    /** Primera columna que aún no ha llegado (no se puede tocar). */
+    private val future: Int = Int.MAX_VALUE,
+    private val onTap: ((Int) -> Unit)? = null,
+) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init { if (onTap != null) { isClickable = true; contentDescription = I18n.tr("Toca un día para escribirlo o cambiarlo") } }
+
+    /** Columna bajo el dedo. */
+    fun columnAt(x: Float): Int = if (bars.isEmpty() || width == 0) -1 else (x / (width.toFloat() / bars.size)).toInt().coerceIn(0, bars.size - 1)
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        val tap = onTap ?: return super.onTouchEvent(e)
+        if (e.action == android.view.MotionEvent.ACTION_UP) {
+            val i = columnAt(e.x)
+            if (i in 0 until minOf(future, bars.size)) { performClick(); tap(i) }
+        }
+        return true
+    }
+
     override fun onDraw(c: Canvas) {
         if (bars.isEmpty()) return
         val d = resources.displayMetrics.density
@@ -723,6 +802,12 @@ class MoodChart(ctx: Context, private val bars: List<Pair<String, Float>>, priva
         bars.forEachIndexed { i, (lab, v) ->
             val cx = colW * i + colW / 2f
             val lit = Math.round(v)
+            if (i == selected) {
+                // el día que estás escribiendo: un marco de puntos alrededor de la columna
+                paint.color = pal.accent; paint.alpha = 60
+                c.drawRoundRect(cx - colW * 0.42f, 0f, cx + colW * 0.42f, height - labelH + 1f * d, 6f * d, 6f * d, paint)
+                paint.alpha = 255
+            }
             for (k in 0 until 5) {
                 val cy = height - labelH - pitch / 2f - k * pitch
                 paint.color = when { k >= lit -> pal.ghost; lit >= 4 -> pal.accent; else -> pal.fg }
@@ -730,11 +815,11 @@ class MoodChart(ctx: Context, private val bars: List<Pair<String, Float>>, priva
             }
             // números pequeños de los días (en el mes, uno de cada cinco)
             val every = if (bars.size > 12) 5 else 1
-            if ((i % every == 0 || i == bars.size - 1)) {
+            if ((i % every == 0 || i == bars.size - 1 || i == selected)) {
                 val dot = 1.1f * d
                 val w = lab.length * (DotFont.W + 1) * dot
                 var x = cx - w / 2f
-                paint.color = pal.dim
+                paint.color = when { i == selected -> pal.accent; i >= future -> pal.ghost; else -> pal.dim }
                 for (ch in lab) {
                     val g = DotFont.glyph(ch)
                     for (rr in 0 until DotFont.H) for (cc in 0 until DotFont.W) if (g[rr * DotFont.W + cc])
