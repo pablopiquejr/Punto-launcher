@@ -1,7 +1,12 @@
-86
-7.81
+87
+7.82
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.82
+- Teclado de puntos: tecla con una carita al lado de la coma para poner emojis (tres páginas: caras, gestos y corazones, cosas).
+- En los emojis, «MAS» pasa al teclado de Google para tener todos los suyos.
+- Borrar quita el emoji entero (también los de varios caracteres, como ❤️).
 
 7.81
 - Diario: mantén pulsado un campo para pegar lo que copiaste (de WhatsApp, por ejemplo), copiar o borrar todo.

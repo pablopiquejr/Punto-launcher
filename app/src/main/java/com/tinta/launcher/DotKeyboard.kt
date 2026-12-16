@@ -70,7 +70,17 @@ class DotKeyboardService : InputMethodService() {
             }
             override fun pick(slot: Int) = pickSlot(slot)
             override fun voice() = toggleVoice()
+            override fun otherIme() = googleKeyboard()
         }
+    }
+
+    /** Todos los emojis: se pasa al teclado de Google (o al anterior); desde él se vuelve con su tecla de cambiar teclado. */
+    private fun googleKeyboard() {
+        val imm = getSystemService(InputMethodManager::class.java)
+        val other = imm?.enabledInputMethodList?.filter { it.packageName != packageName }
+        val g = other?.firstOrNull { it.packageName == "com.google.android.inputmethod.latin" } ?: other?.firstOrNull()
+        if (g != null && Build.VERSION.SDK_INT >= 28) { switchInputMethod(g.id); return }
+        imm?.showInputMethodPicker()
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -389,8 +399,13 @@ class DotKeyboardService : InputMethodService() {
         val sel = ic.getSelectedText(0)
         if (!sel.isNullOrEmpty()) ic.commitText("", 1)
         else {
-            val before = ic.getTextBeforeCursor(2, 0)
-            val n = if (before != null && before.length == 2 && Character.isSurrogatePair(before[0], before[1])) 2 else 1
+            // una letra o un emoji entero (los hay de varios caracteres: ❤️, 👍🏽, 👨‍👩‍👧…)
+            val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+            val n = if (before.isEmpty()) 1 else {
+                val it = java.text.BreakIterator.getCharacterInstance().apply { setText(before) }
+                val start = it.preceding(before.length)
+                if (start == java.text.BreakIterator.DONE) 1 else before.length - start
+            }
             ic.deleteSurroundingText(n, 0)
         }
         updateShift()
@@ -426,6 +441,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
         fun pick(slot: Int) {}
         /** Tocado el micrófono (o la barra mientras se dicta). */
         fun voice() {}
+        /** Ir al teclado de Google (para todos sus emojis). */
+        fun otherIme() {}
     }
 
     /**
@@ -444,6 +461,28 @@ class KeyboardView(ctx: Context) : View(ctx) {
         private const val ENTER = 3
         private const val SPACE = 4
         private const val MODE = 5
+        /** Tecla de la carita: abre los emojis. */
+        private const val EMOJI = 6
+        /** En los emojis: «MAS» lleva al teclado de Google. */
+        private const val OTHER = 7
+
+        /** Emojis de uso diario, en tres páginas de 30 (se dibujan tal cual: la matriz de puntos no sabe). */
+        private val EMOJIS = listOf(
+            listOf("😀", "😂", "🤣", "😊", "😍", "🥰", "😘", "😎", "🤔", "😅",
+                "😢", "😭", "😡", "🥺", "😴", "🤗", "🙄", "😬", "😳", "🤯",
+                "😇", "🥳", "😜", "😏", "😌", "🤒", "🤮", "🙂", "😤", "😱"),
+            listOf("👍", "👎", "👏", "🙏", "💪", "👌", "✌️", "🤞", "👋", "🤝",
+                "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "💕",
+                "🙌", "💖", "✨", "🔥", "💯", "🎉", "⭐", "✅", "❌", "💤"),
+            listOf("☀️", "🌧️", "🌙", "🌈", "🌸", "🍀", "🐶", "🐱", "☕", "🍕",
+                "🍺", "🍷", "🎂", "⚽", "🏃", "🚴", "📚", "💻", "🎵", "🎮",
+                "🏠", "✈️", "🚗", "💼", "💰", "📷", "🎁", "🛒", "💊", "🏖️"),
+        )
+
+        /** Páginas 3, 4 y 5: emojis. */
+        private fun emojis(n: Int): List<List<Key>> = EMOJIS[n].chunked(10).map { r -> r.map { Key(it) } } + listOf(listOf(
+            Key("ABC", 1.5f, MODE, target = 0), Key("${n + 1}/${EMOJIS.size} >", 2f, MODE, target = 3 + (n + 1) % EMOJIS.size),
+            Key("MAS", 1.5f, OTHER), Key(" ", 3f, SPACE), Key("⌫", 2f, BACK)))
 
         // Igual que Gboard en español: fila de arriba con números al mantener, vocales con sus tildes
         private val POPS = mapOf(
@@ -462,7 +501,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             "QWERTYUIOP".mapIndexed { i, c -> Key("$c", pops = POPS["$c"]!!, hint = "${(i + 1) % 10}") },
             "ASDFGHJKLÑ".map { k("$it") },
             listOf(Key("⇧", 1.5f, SHIFT)) + "ZXCVBNM".map { k("$it") } + Key("⌫", 1.5f, BACK),
-            listOf(Key("?123", 1.5f, MODE, target = 1), k(","), Key(" ", 5f, SPACE), k("."), Key("↵", 1.5f, ENTER)),
+            listOf(Key("?123", 1.5f, MODE, target = 1), k(","), Key("☺", 1f, EMOJI), Key(" ", 4f, SPACE), k("."), Key("↵", 1.5f, ENTER)),
         )
 
         /** Página 1: números y símbolos (como el ?123 de Gboard). */
@@ -489,7 +528,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
         set(v) { field = v; invalidate() }
     /** 0 letras, 1 números y símbolos, 2 más símbolos. */
     private var page = 0
-        set(v) { field = v; rows = when (v) { 1 -> symbols(); 2 -> symbols2(); else -> letters() }; popup = null; requestLayout(); invalidate() }
+        set(v) { field = v; rows = when (v) { 1 -> symbols(); 2 -> symbols2(); in 3..5 -> emojis(v - 3); else -> letters() }; popup = null; requestLayout(); invalidate() }
     var symbols: Boolean
         get() = page != 0
         set(v) { page = if (v) 1 else 0 }
@@ -661,6 +700,7 @@ class KeyboardView(ctx: Context) : View(ctx) {
             k.type == MODE -> dim
             else -> fg
         }
+        if (k.type == EMOJI) { drawSmiley(c, k.rect.centerX(), k.rect.centerY(), 2.3f * d, labelColor); return }
         val text = when (k.type) {
             ENTER -> enterLabel
             SPACE -> ""
@@ -681,6 +721,15 @@ class KeyboardView(ctx: Context) : View(ctx) {
         // número pequeño en la esquina de la fila de arriba (mantener = número)
         k.hint?.let { drawDots(c, it, k.rect.right - 7 * d, k.rect.top + 8 * d, 1.1f * d, dim) }
         if (k.type == SHIFT && capsLock) { paint.color = accent; c.drawCircle(k.rect.centerX(), k.rect.bottom - 7 * d, 2f * d, paint) }
+    }
+
+    /** Carita de puntos (9×8) para la tecla de los emojis. */
+    private fun drawSmiley(c: Canvas, cx: Float, cy: Float, dot: Float, color: Int) {
+        val rows = listOf("..#####..", ".#.....#.", "#..#.#..#", "#.......#", "#.#...#.#", "#..###..#", ".#.....#.", "..#####..")
+        paint.color = color
+        val left = cx - 9 * dot / 2f; val top = cy - 8 * dot / 2f
+        for ((r, row) in rows.withIndex()) for ((col, ch) in row.withIndex()) if (ch == '#')
+            c.drawCircle(left + col * dot + dot / 2, top + r * dot + dot / 2, dot * 0.42f, paint)
     }
 
     /** Marcas de las letras con tilde (posiciones columna/fila por encima del glifo 5×7). */
@@ -922,6 +971,8 @@ class KeyboardView(ctx: Context) : View(ctx) {
             BACK -> listener?.backspace()
             ENTER -> listener?.enter()
             MODE -> page = k.target
+            EMOJI -> page = 3
+            OTHER -> listener?.otherIme()
             SHIFT -> {
                 val now = System.currentTimeMillis()
                 when {

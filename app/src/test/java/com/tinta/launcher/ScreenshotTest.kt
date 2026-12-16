@@ -328,6 +328,7 @@ class ScreenshotTest {
     @Test fun n2_teclado_voz() { keyboardShot("13b_teclado_voz", "negro/rejilla", false) }
     @Test fun o_teclado_sim() { keyboardShot("14_teclado_simbolos", "negro/rejilla", true) }
     @Test fun p2_teclado_mas() { keyboardShot("15b_teclado_simbolos2", "negro/rejilla", false, page = 2) }
+    @Test fun p4_teclado_emojis() { keyboardShot("15d_teclado_emojis", "negro/rejilla", false, page = 3) }
     @Test fun p3_teclado_tildes() { keyboardShot("15c_teclado_tildes", "negro/rejilla", false, popupOn = "E") }
     @Test fun p_teclado_claro() { keyboardShot("15_teclado_claro", "blanco/rejilla", false) }
 

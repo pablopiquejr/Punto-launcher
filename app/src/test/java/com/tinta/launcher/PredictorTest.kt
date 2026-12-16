@@ -204,4 +204,34 @@ class KeyboardSuggestTest {
         assertEquals("cancion ", et.text.toString())
         assertTrue(!kv.strip)
     }
+
+    @Test fun laCaritaAbreLosEmojis() {
+        File(ctx.filesDir, "teclado.txt").delete()
+        val svc = org.robolectric.Robolectric.buildService(DotKeyboardService::class.java).create().get()
+        val kv = svc.onCreateInputView() as KeyboardView
+        val et = android.widget.EditText(ctx)
+        val info = android.view.inputmethod.EditorInfo().apply { inputType = android.text.InputType.TYPE_CLASS_TEXT }
+        et.inputType = info.inputType
+        svc.icForTest = et.onCreateInputConnection(info)
+        svc.onStartInputView(info, false)
+        kv.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+        kv.layout(0, 0, 1080, kv.measuredHeight)
+        fun tap(label: String) {
+            kv.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+            kv.layout(0, 0, 1080, kv.measuredHeight)
+            val rows = KeyboardView::class.java.getDeclaredField("rows").apply { isAccessible = true }.get(kv) as List<*>
+            val key = rows.flatMap { it as List<*> }.first { k -> k!!.javaClass.getDeclaredField("label").apply { isAccessible = true }.get(k) == label }!!
+            val r = key.javaClass.getDeclaredField("rect").apply { isAccessible = true }.get(key) as android.graphics.RectF
+            kv.onTouchEvent(android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, r.centerX(), r.centerY(), 0))
+            kv.onTouchEvent(android.view.MotionEvent.obtain(0, 50, android.view.MotionEvent.ACTION_UP, r.centerX(), r.centerY(), 0))
+        }
+        tap("☺"); tap("😀"); tap("1/3 >"); tap("❤️")
+        assertEquals("😀❤️", et.text.toString())
+        tap("2/3 >"); tap("3/3 >"); tap("⌫") // el corazón (❤ + variante) se borra entero
+        assertEquals("😀", et.text.toString())
+        tap("ABC"); tap("A")
+        assertEquals("😀a", et.text.toString().lowercase())
+    }
 }
