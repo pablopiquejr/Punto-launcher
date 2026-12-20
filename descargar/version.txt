@@ -1,7 +1,11 @@
-87
-7.82
+88
+7.83
 
 NOVEDADES DE CADA VERSION (las dos primeras lineas son las que lee la app: numero y nombre)
+
+7.83
+- Dictado por voz del teclado: si el reconocedor del móvil falla, prueba solo con los demás (el de Google primero, con el idioma de Punto y con el del móvil) y recuerda el que funciona.
+- Si ninguno funciona, pasa al teclado de voz de Google. El aviso dice el código del fallo.
 
 7.82
 - Teclado de puntos: tecla con una carita al lado de la coma para poner emojis (tres páginas: caras, gestos y corazones, cosas).

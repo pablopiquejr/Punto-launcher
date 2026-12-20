@@ -172,6 +172,29 @@ class KeyboardSuggestTest {
         assertEquals("Hola qué tal estás ", et.text.toString())
     }
 
+    @Test fun siUnReconocedorFallaPruebaOtro() {
+        org.robolectric.Shadows.shadowOf(ctx).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        org.robolectric.Shadows.shadowOf(ctx.packageManager).addResolveInfoForIntent(
+            android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE),
+            android.content.pm.ResolveInfo().apply {
+                serviceInfo = android.content.pm.ServiceInfo().apply { packageName = "com.google.android.tts"; name = "Voz" }
+            })
+        val (_, l, et) = setup()
+        l.voice()
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        looper.idle()
+        val first = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        // «idioma no disponible»: sin avisar, otro intento
+        org.robolectric.Shadows.shadowOf(first).triggerOnError(13)
+        looper.idle()
+        val second = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        org.junit.Assert.assertNotSame(first, second)
+        org.robolectric.Shadows.shadowOf(second).triggerOnResults(android.os.Bundle().apply {
+            putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("hola"))
+        })
+        assertEquals("hola ", et.text.toString().lowercase())
+    }
+
     @Test fun sinPermisoPideElMicro() {
         val (svc, l, _) = setup()
         l.voice()

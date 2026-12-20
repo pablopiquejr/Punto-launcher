@@ -135,39 +135,80 @@ class DotKeyboardService : InputMethodService() {
             } catch (_: Exception) { }
             return
         }
-        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { voiceIme(); return }
         val ic = ic() ?: return
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
         voiceLead = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
         val type = currentInputEditorInfo?.inputType ?: 0
         voiceCaps = type != 0 && ic.getCursorCapsMode(type) != 0
-        val r = recognizer ?: try { android.speech.SpeechRecognizer.createSpeechRecognizer(this) } catch (_: Exception) { null }
-        if (r == null) { voiceIme(); return }
+        // varios intentos: el último que funcionó, el reconocedor de Google, los demás del móvil y el del sistema;
+        // cada uno con el idioma de Punto y, si se queja del idioma, con el del móvil
+        val lang = if (I18n.en) "en-US" else "es-ES"
+        val services = voiceServices()
+        val order = (listOfNotNull(services.firstOrNull { it.flattenToString() == Config(this).prefs.getString("kbVoiceSvc", null) }) + services).distinct()
+        voiceTries = ArrayList<Pair<android.content.ComponentName?, String?>>().apply {
+            for (c in order) { add(c to lang); add(c to null) }
+            add(null to lang); add(null to null)
+        }
+        if (order.isEmpty() && !android.speech.SpeechRecognizer.isRecognitionAvailable(this)) { voiceIme(); return }
+        listen(0)
+    }
+
+    /** Intentos que quedan para el dictado (servicio, idioma). */
+    private var voiceTries: List<Pair<android.content.ComponentName?, String?>> = emptyList()
+    private var voiceHeard = false
+
+    /** Servicios de reconocimiento de voz del móvil, el de Google primero. */
+    private fun voiceServices(): List<android.content.ComponentName> = try {
+        packageManager.queryIntentServices(android.content.Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
+            .map { android.content.ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+            .sortedBy { when (it.packageName) { "com.google.android.googlequicksearchbox" -> 0; "com.google.android.tts" -> 1; else -> 2 } }
+    } catch (_: Exception) { emptyList() }
+
+    private fun listen(n: Int) {
+        val (svc, lang) = voiceTries.getOrNull(n) ?: run { voiceIme(); return }
+        // un reconocedor nuevo cada vez: reusar uno que falló suele dar «ocupado» o error de cliente
+        try { recognizer?.destroy() } catch (_: Exception) { }
+        val r = try {
+            if (svc != null) android.speech.SpeechRecognizer.createSpeechRecognizer(this, svc)
+            else android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+        } catch (_: Exception) { null }
         recognizer = r
+        if (r == null) { listen(n + 1); return }
+        voiceHeard = false
         r.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) { view?.voice(1, I18n.tr("HABLA AHORA")) }
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { voiceHeard = true }
             override fun onRmsChanged(rmsdB: Float) { view?.voiceLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { view?.voice(1, I18n.tr("UN MOMENTO...")) }
             override fun onError(error: Int) {
+                if (recognizer !== r || !listening) return // otro intento, o lo paraste tú
+                val soft = error == android.speech.SpeechRecognizer.ERROR_NO_MATCH || error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    error == android.speech.SpeechRecognizer.ERROR_NETWORK || error == android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                    error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                // este servicio no sirve (no está, ocupado, sin ese idioma…): el siguiente, sin que se note
+                if (!soft && !voiceHeard && listening && n + 1 < voiceTries.size) { listen(n + 1); return }
                 listening = false
                 ic()?.finishComposingText()
                 val msg = when (error) {
-                    android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "NO TE HE OIDO"
-                    android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "SIN CONEXION"
-                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "FALTA PERMISO DEL MICRO"
-                    else -> "VOZ NO DISPONIBLE"
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> I18n.tr("NO TE HE OIDO")
+                    android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> I18n.tr("SIN CONEXION")
+                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> I18n.tr("FALTA PERMISO DEL MICRO")
+                    else -> I18n.tr("VOZ NO DISPONIBLE") + " ($error)"
                 }
-                view?.voice(2, I18n.tr(msg))
+                view?.voice(2, msg)
                 handler.postDelayed({ if (!listening) { view?.voice(0, ""); refresh() } }, 1800)
+                // ninguno funciona: el teclado de voz de Google
+                if (!soft && !voiceHeard) handler.postDelayed({ if (!listening) voiceIme() }, 900)
             }
             override fun onPartialResults(partial: android.os.Bundle?) {
                 val t = partial?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!t.isNullOrBlank()) ic()?.setComposingText(dictated(t), 1)
+                if (!t.isNullOrBlank()) { voiceHeard = true; ic()?.setComposingText(dictated(t), 1) }
             }
             override fun onResults(results: android.os.Bundle?) {
                 listening = false
+                // este funciona: la próxima vez se empieza por él
+                svc?.let { Config(this@DotKeyboardService).prefs.edit().putString("kbVoiceSvc", it.flattenToString()).apply() }
                 val t = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 val ic = ic()
                 if (ic != null) {
@@ -179,17 +220,16 @@ class DotKeyboardService : InputMethodService() {
             }
             override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
         })
-        val lang = if (I18n.en) "en-US" else "es-ES"
         val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
             .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        if (lang != null) i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
         try {
             r.startListening(i)
             listening = true
             view?.voice(1, I18n.tr("UN MOMENTO..."))
-        } catch (_: Exception) { listening = false; view?.voice(0, ""); voiceIme() }
+        } catch (_: Exception) { listen(n + 1) }
     }
 
     /** Texto dictado listo para escribir: espacio delante si hace falta y mayúscula al empezar frase. */
